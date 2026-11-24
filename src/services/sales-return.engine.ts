@@ -246,6 +246,8 @@ export interface ScannedItem {
   description: string;
   mrp: number;
   hsnSac: string;
+  /** Set when there is no inventory record yet — see SalesReturnLine.newItem. */
+  newItem?: SalesReturnLine['newItem'];
 }
 
 /**
@@ -311,6 +313,7 @@ export function makeCustomerLine(
     ...lineAmounts({ discountPct: p.discountPct, cgstRate: 0, sgstRate: 0, igstRate: pricing.taxRate }, qty, p.price),
     taxRate: pricing.taxRate,
     hsnSac: item.hsnSac,
+    ...(item.newItem ? { newItem: item.newItem } : {}),
   };
 }
 
@@ -616,7 +619,8 @@ export async function postReturn(store: ReturnStore, id: string, user: string): 
       }
     });
     freshIds.forEach((invId, i) => {
-      if (!invDocs[i]) problems.push(`Inventory record for ${lineLabel(fresh.get(invId)!.line)} no longer exists — it cannot be taken back as Fresh.`);
+      // A scanned Design Master item with no inventory record gets one created below.
+      if (!invDocs[i] && !fresh.get(invId)!.line.newItem) problems.push(`Inventory record for ${lineLabel(fresh.get(invId)!.line)} no longer exists — it cannot be taken back as Fresh.`);
     });
     if (problems.length) fail('validation-failed', problems);
 
@@ -632,9 +636,24 @@ export async function postReturn(store: ReturnStore, id: string, user: string): 
         updatedAt: now,
       });
     });
-    for (const [invId, move] of fresh) {
-      tx.update(paths.inventory(invId), { currentStock: store.increment(move.qty), updatedAt: now });
-    }
+    freshIds.forEach((invId, i) => {
+      const move = fresh.get(invId)!;
+      if (invDocs[i]) {
+        tx.update(paths.inventory(invId), { currentStock: store.increment(move.qty), updatedAt: now });
+        return;
+      }
+      // First stock of a Design Master item never received via GRN — same doc shape Stock Adjustment creates.
+      const l = move.line;
+      const n = l.newItem!;
+      tx.set(paths.inventory(invId), {
+        barcode: l.barcode, designId: n.designId,
+        styleNo: l.styleNo, color: l.color, group: n.group,
+        size: l.size, ...(l.sleeveType ? { sleeveType: l.sleeveType } : {}),
+        fabricType: n.fabricType, currentStock: move.qty, totalReceived: 0,
+        WSP: n.WSP, price: n.price,
+        createdAt: now, updatedAt: now,
+      });
+    });
     damageIds.forEach((invId, i) => tx.set(paths.damage(invId), damageDoc(damageDocs[i], damage.get(invId)!, 1, now)));
     tx.update(paths.salesReturn(id), {
       status: 'Posted', stockApplied: true, postedBy: user, postedAt: now, updatedBy: user, updatedAt: now,

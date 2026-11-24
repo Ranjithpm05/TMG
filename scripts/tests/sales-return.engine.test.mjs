@@ -392,6 +392,25 @@ test('post (customer) is refused when the scanned item has no inventory record l
   assert.equal(s.read(paths.salesReturn('c2')).status, 'Draft');
 });
 
+test('post (customer): a Design Master item with no inventory record gets one created; a second return increments it', async () => {
+  const s = seed();
+  const newItem = { designId: 'D9', group: 'SHIRTS', fabricType: 'Cotton', WSP: 500, price: 1299 };
+  const scanNew = { barcode: 'RCK1121FS40', inventoryId: 'DM_RCK1121FS40', styleNo: 'RCK1121', color: 'Blue', size: '40', sleeveType: 'Full', description: 'SHIRTS', mrp: 1299, hsnSac: '62052000', newItem };
+  await draft(s, 'n1', [makeCustomerLine(scanNew, custPricing, 'Fresh', 2, 'R1'), makeCustomerLine(scanNew, custPricing, 'Damage', 1, 'R1')], 'customer');
+  assert.equal(await postReturn(s, 'n1', 'ravi'), 'posted');
+  const inv = s.read(paths.inventory('DM_RCK1121FS40'));
+  assert.deepEqual([inv.barcode, inv.styleNo, inv.size, inv.sleeveType, inv.group, inv.designId, inv.currentStock, inv.totalReceived, inv.price],
+    ['RCK1121FS40', 'RCK1121', '40', 'Full', 'SHIRTS', 'D9', 2, 0, 1299]);
+  assert.equal(damage(s, 'DM_RCK1121FS40'), 1);
+
+  await draft(s, 'n2', [makeCustomerLine(scanNew, custPricing, 'Fresh', 3, '')], 'customer');
+  assert.equal(await postReturn(s, 'n2', 'ravi'), 'posted');
+  assert.equal(stock(s, 'DM_RCK1121FS40'), 5);
+
+  assert.equal(await cancelReturn(s, 'n2', 'ravi', 'test'), 'cancelled');
+  assert.equal(stock(s, 'DM_RCK1121FS40'), 2);
+});
+
 // ═════════════════════════════════════════════════════════════════════════════
 // Editable WSP / discount per line (customer request: modify WSP & discount against a return)
 // ═════════════════════════════════════════════════════════════════════════════

@@ -73,6 +73,12 @@ export interface SalesReturnLine {
   taxRate?: number;
   /** Mode 'customer' only — HSN resolved from the item's product group at entry. */
   hsnSac?: string;
+  /**
+   * Mode 'customer' only — set when the scanned Design Master item had no
+   * inventory record; inventoryId is then newItemInventoryId(barcode) (DM_…, same
+   * id Stock Adjustment uses) and posting a Fresh piece creates the inventory doc.
+   */
+  newItem?: { designId: string; group: string; fabricType: string; WSP: number; price: number };
 }
 
 export interface SalesReturnTotals {

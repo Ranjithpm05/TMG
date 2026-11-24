@@ -907,11 +907,15 @@ export class SalesReturnComponent implements OnInit {
       const byCode = new Map<string, ScanEntry>();
       for (const l of latest.lines ?? []) {
         const code = l.barcode.toUpperCase();
+        // A new item saved without an inventory record that has one now (e.g. received
+        // via GRN since) must go back to that record, not create a second one.
+        const now = l.newItem ? this.catalog?.get(code) : undefined;
+        const stock = now && !now.newItem ? { inventoryId: now.inventoryId } : { inventoryId: l.inventoryId, ...(l.newItem ? { newItem: l.newItem } : {}) };
         // The saved line is the item as scanned — keep it even if Design Master changed since.
         const e = byCode.get(code) ?? {
           ...EMPTY_ENTRY, location: l.location ?? '', remarks: l.remarks ?? '',
           item: {
-            barcode: l.barcode, inventoryId: l.inventoryId, styleNo: l.styleNo, color: l.color, size: l.size,
+            barcode: l.barcode, ...stock, styleNo: l.styleNo, color: l.color, size: l.size,
             ...(l.sleeveType ? { sleeveType: l.sleeveType } : {}),
             description: l.description, mrp: l.mrp, hsnSac: l.hsnSac ?? '',
           },

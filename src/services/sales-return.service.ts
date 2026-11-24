@@ -23,6 +23,7 @@ import {
   BillRow, ReturnDraftInput, ReturnStore, ScannedItem, TxLike, buildBillRows, cancelReturn, dcIdsNeeded, inventoryKey, paths,
   postReturn, saveDraft,
 } from './sales-return.engine';
+import { newItemInventoryId, normalizeGroup } from './stock-adjustment.engine';
 
 /** Same fallback HSN the Generate Invoice dialog defaults to for a product not in the standard list. */
 const DEFAULT_HSN = '62059090';
@@ -156,9 +157,18 @@ export class SalesReturnService {
         const code = barcode.toUpperCase();
         if (!code || catalog.has(code)) continue;
         const group = design.group ?? '';
+        const existingId = invByBarcode.get(code) ?? invByKey.get(inventoryKey(design.styleNo, design.color, size.sleeveType, size.size));
         catalog.set(code, {
           barcode,
-          inventoryId: invByBarcode.get(code) ?? invByKey.get(inventoryKey(design.styleNo, design.color, size.sleeveType, size.size)) ?? '',
+          // No inventory record yet (never received via GRN): posting a Fresh piece
+          // creates it under the same DM_<barcode> id Stock Adjustment uses.
+          inventoryId: existingId ?? newItemInventoryId(code),
+          ...(existingId ? {} : {
+            newItem: {
+              designId: design.id ?? '', group: normalizeGroup(design.group), fabricType: size.fabricType ?? '',
+              WSP: Number(size.WSP) || 0, price: Number(size.price) || 0,
+            },
+          }),
           styleNo: design.styleNo ?? '',
           color: design.color ?? '',
           size: size.size ?? '',
