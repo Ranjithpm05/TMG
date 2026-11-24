@@ -16,6 +16,7 @@ import { getDocs, runTransaction } from './firestore-reads';
 import { Observable } from 'rxjs';
 import type { GoodsInward, GoodsInwardItem } from '../models/goods-inward.model';
 import { InventoryService } from './inventory.service';
+import { DesignService } from './design.service';
 import { invalidateRangeCaches, removeFromRangeCaches, syncedRangeQuery } from './range-cache.util';
 import { SyncedCollectionCache, byCreatedAtDesc } from './synced-collection-cache.util';
 
@@ -26,8 +27,13 @@ export class GoodsInwardService {
 
   private firestore = inject(Firestore);
   private inventoryService = inject(InventoryService);
+  private designService = inject(DesignService);
   private grnRef = collection(this.firestore, 'goodsInward');
-  private readonly APPROVE_CHUNK_ITEMS = 400;
+  // Each item can write 2 docs (inventory + damageStock) plus 1 GRN progress
+  // write per batch - 200 items keeps a chunk at <=401 of Firestore's 500.
+  private readonly APPROVE_CHUNK_ITEMS = 200;
+  // Same 2-writes-per-op budget for reversing an Approved GRN on delete.
+  private readonly REVERSE_CHUNK_OPS = 200;
   private readonly REVERT_RETRIES = 3;
 
   // Read repeatedly (Dashboard on every visit, this screen's own ngOnInit +
@@ -191,27 +197,106 @@ export class GoodsInwardService {
   // every date-filtered screen even though it still shows in the unbounded list.
   // createdAt is immutable after creation, so it's simply never touched here — see
   // SalesOrderService.updateSalesOrder for the identical fix.
+  //
+  // Only a Pending GRN may be edited - its items have not touched inventory yet.
+  // The status is re-read live inside a transaction: the screen's copy can be
+  // stale (approved meanwhile on another device), and saving an edit over an
+  // Approved GRN would flip it back to Pending with changed lines, so the next
+  // approval would add its stock a second time.
   async updateGoodsInward(grn: GoodsInward): Promise<void> {
     if (!grn.id) return;
-    const { id, createdAt, ...rest } = grn;
+    const { id, createdAt, approvalLock, deleteLock, ...rest } = grn;
     const clean = this.stripUndefined(rest);
     const grnDoc = doc(this.firestore, `goodsInward/${id}`);
-    await updateDoc(grnDoc, {
-      ...clean,
-      updatedAt: serverTimestamp()
+    await runTransaction(this.firestore, async (tx) => {
+      const snap = await tx.get(grnDoc);
+      if (!snap.exists()) throw new Error('Goods Inward record not found - it may have been deleted.');
+      const liveStatus = (snap.data() as GoodsInward).status;
+      if (liveStatus !== 'Pending') {
+        throw new Error(`This GRN is already ${liveStatus} - its stock has been posted, so it can no longer be edited.`);
+      }
+      tx.update(grnDoc, { ...clean, updatedAt: serverTimestamp() });
     });
     this.invalidateGrnsCache();
   }
 
   // 🔹 Delete GRN
-  async deleteGoodsInward(id: string): Promise<void> {
-    const grnDoc = doc(this.firestore, `goodsInward/${id}`);
-    await deleteDoc(grnDoc);
-    // A delta query can't see deletions — without this the next sync's
+  //
+  // Pending GRNs never touched inventory - plain delete. An Approved GRN's
+  // stock is reversed first (fresh pieces out of inventory.currentStock /
+  // totalReceived, damage pieces out of damageStock) and the GRN doc is deleted
+  // in the same batch as the last reversal chunk, so a GRN can no longer vanish
+  // while its stock stays posted (the previous behaviour), nor be reversed
+  // twice: a transaction re-reads live status and sets deleteLock first.
+  async deleteGoodsInward(id: string): Promise<{ reversedStock: boolean }> {
+    const grnDocRef = doc(this.firestore, `goodsInward/${id}`);
+    const lockId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const live = await runTransaction(this.firestore, async (tx) => {
+      const snap = await tx.get(grnDocRef);
+      if (!snap.exists()) return null;
+      const g = snap.data() as GoodsInward;
+      if (g.status === 'Approving') {
+        throw new Error('This GRN is being approved right now. Wait for the approval to finish, then delete it.');
+      }
+      if (g.status === 'Approved') {
+        if (g.deleteLock) throw new Error('A delete of this GRN is already in progress (or was interrupted and needs manual review).');
+        tx.update(grnDocRef, { deleteLock: { lockId, startedAt: serverTimestamp() }, updatedAt: serverTimestamp() });
+      }
+      return g;
+    });
+
+    let reversedStock = false;
+    if (live?.status === 'Approved') {
+      let ops;
+      try {
+        ops = await this.inventoryService.buildInventoryOps(live.items ?? [], live.grnNo, -1);
+      } catch (err) {
+        await this.releaseDeleteLock(grnDocRef);
+        throw err;
+      }
+      if (ops.length) {
+        const lastChunk = Math.ceil(ops.length / this.REVERSE_CHUNK_OPS) - 1;
+        let committed = -1;
+        try {
+          await this.inventoryService.commitInChunks(ops, this.REVERSE_CHUNK_OPS, {
+            augmentBatch: (batch, chunkIndex) => { if (chunkIndex === lastChunk) batch.delete(grnDocRef); },
+            onChunkCommitted: (chunkIndex) => { committed = chunkIndex; },
+          });
+        } catch (err) {
+          this.inventoryService.invalidateCache();
+          if (committed < 0) {
+            await this.releaseDeleteLock(grnDocRef);
+            throw err;
+          }
+          throw new Error(
+            `Deleting GRN ${live.grnNo} stopped part-way: stock for ${committed + 1} of ${lastChunk + 1} chunk(s) was reversed; ` +
+            `the GRN is kept with a delete lock and needs manual review. Original error: ${(err as Error)?.message ?? err}`
+          );
+        }
+        reversedStock = true;
+        this.inventoryService.invalidateCache();
+      } else {
+        await deleteDoc(grnDocRef);
+      }
+    } else if (live) {
+      await deleteDoc(grnDocRef);
+    }
+
+    // A delta query can't see deletions - without this the next sync's
     // count() check fails and re-downloads the entire GRN collection.
     this.grnsCache.removeOne(id);
     removeFromRangeCaches(this.grnsRangeCache, id);
     this.invalidateGrnsCache();
+    return { reversedStock };
+  }
+
+  private async releaseDeleteLock(grnDocRef: ReturnType<typeof doc>): Promise<void> {
+    try {
+      await updateDoc(grnDocRef, { deleteLock: deleteField(), updatedAt: serverTimestamp() });
+    } catch {
+      // Best-effort - the error that caused the release is what the caller reports.
+    }
   }
 
   // 🔹 Approve GRN — locks the doc against concurrent/duplicate approval (re-reads
@@ -264,6 +349,7 @@ export class GoodsInwardService {
       });
       this.inventoryService.invalidateCache();
       this.invalidateGrnsCache();
+      await this.fillMissingDesignCostPrices(itemChunks.flat());
       return 'approved';
     } catch (err) {
       await this.revertCommittedChunks(grnDocRef, grnNo, itemChunks, chunksCommitted);
@@ -309,6 +395,24 @@ export class GoodsInwardService {
     this.inventoryService.invalidateCache();
     await updateDoc(grnDocRef, { status: 'Pending', approvalLock: deleteField(), updatedAt: serverTimestamp() });
     this.invalidateGrnsCache();
+  }
+
+  // Best-effort, after the approval is final: a Design Master size with no cost
+  // price yet takes the cost entered on this GRN, so stock-value reports stop
+  // showing 0 for it. An existing Design Master cost is never overwritten -
+  // the GRN line was prefilled from it, and a stale Pending GRN must not roll
+  // back a later master update. (The GRN's own cost always lands on the
+  // inventory record - see InventoryService.buildInventoryOps.)
+  private async fillMissingDesignCostPrices(items: GoodsInwardItem[]): Promise<void> {
+    const entries = items
+      .filter((i) => i.designId && (Number(i.costPrice) || 0) > 0)
+      .map((i) => ({ designId: i.designId, barcode: i.barcode, costPrice: Number(i.costPrice) }));
+    if (!entries.length) return;
+    try {
+      await this.designService.fillMissingCostPrices(entries);
+    } catch (err) {
+      console.warn('GRN approved, but Design Master cost prices could not be filled in:', err);
+    }
   }
 
   private chunkItems(items: GoodsInwardItem[]): GoodsInwardItem[][] {

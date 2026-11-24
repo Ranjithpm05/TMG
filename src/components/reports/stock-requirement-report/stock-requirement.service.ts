@@ -288,6 +288,11 @@ export class StockRequirementService {
     }
 
     // 2. Inventory — summed, since a SKU can have more than one stock record.
+    // Cost price: the inventory record's own costPrice wins over Design
+    // Master's — it is the most recently set cost (written by GRN approval
+    // and by Design Master cost edits, see InventoryService.applyCostPrices).
+    // Design Master stays the fallback for records never given a cost.
+    const costFromInventory = new Set<StockItemRow>();
     for (const inv of this.inventory()) {
       const styleNo = this.data.toText(inv.styleNo);
       if (!styleNo) continue;
@@ -299,6 +304,11 @@ export class StockRequirementService {
         });
       }
       row.currentStock += Number(inv.currentStock) || 0;
+      const invCost = Number(inv.costPrice) || 0;
+      if (invCost > 0 && !costFromInventory.has(row)) {
+        row.costPrice = invCost;
+        costFromInventory.add(row);
+      }
       if (!row.barcode) row.barcode = this.data.toText(inv.barcode);
       if (!row.group) row.group = this.data.toText(inv.group);
       if (!row.rate) row.rate = Number(inv.WSP) || 0;

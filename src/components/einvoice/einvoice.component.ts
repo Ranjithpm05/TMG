@@ -31,7 +31,7 @@ import { fetchLogoDataUri } from '../../services/company-logo.util';
 import { IncrementalList } from '../../services/incremental-list.util';
 import { EwayBillService } from '../../services/eway-bill.service';
 import { CombinedGenerationService } from '../../services/combined-generation.service';
-import { CombinedGenerationError, CombinedStatus, StepState, StepStatus } from '../../services/einvoice-ewb.engine';
+import { CombinedGenerationError, CombinedStatus, StepState, StepStatus, compareInvoiceItemsForPrint, compareInvoiceNoAsc, lrInvoicePatch } from '../../services/einvoice-ewb.engine';
 import { EwbTransportFormComponent } from '../eway-bill/ewb-transport-form.component';
 
 interface TransportDetailsForm {
@@ -82,6 +82,9 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
   filterFromDate = signal<string>('');
   filterToDate = signal<string>('');
   filterClientId = signal<string>('');
+  // Invoice No. order of the list - ascending by default (customer request:
+  // print-view lists in ascending order); the column header toggles it.
+  invoiceSortAsc = signal(true);
 
   // Day-wise bulk print: every invoice dated `dayPdfDate` in one PDF.
   dayPdfDate = signal<string>(this.todayIso());
@@ -106,6 +109,8 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
   showNewLrForm = signal(false);
   isCreatingLr = signal(false);
   newLrForm = signal({ lrNo: '', lrDate: '', vehicleNo: '' });
+  // Set while the LR form is editing an existing LR Entry (null = creating).
+  editingLrId = signal<string | null>(null);
 
   showCombinedModal = signal(false);
   isCombinedRunning = signal(false);
@@ -204,8 +209,19 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
       });
     }
 
-    return list;
+    const dir = this.invoiceSortAsc() ? 1 : -1;
+    return [...list].sort((a, b) => dir * compareInvoiceNoAsc(a, b));
   });
+
+  toggleInvoiceSort(): void {
+    this.invoiceSortAsc.update((v) => !v);
+  }
+
+  // Invoice lines in print order (Design/Style No. ascending) - shared by
+  // the on-screen view and the printed invoice so both list them alike.
+  sortedItems<T extends { styleNo?: string; sleeveType?: string; description?: string }>(items: T[] | undefined): T[] {
+    return [...(items ?? [])].sort(compareInvoiceItemsForPrint);
+  }
   readonly invoiceRows = new IncrementalList(this.filteredInvoices);
 
   clearFilters(): void {
@@ -291,11 +307,33 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
   viewInvoice(invoice: Invoice): void {
     this.selectedInvoice.set(invoice);
     this.mode.set('view');
-    this.invoiceService.syncClientFromMaster(invoice).then((updated) => {
-      if (updated === invoice) return;
-      if (this.selectedInvoice()?.id === updated.id) this.selectedInvoice.set(updated);
-      this.invoices.update((list) => list.map((i) => (i.id === updated.id ? updated : i)));
-    });
+    // Client Master + mapped LR Entry refreshes. Applied as a field patch onto
+    // whatever the invoice looks like when they land - replacing it with the
+    // copy captured here (as before) undid an LR mapped/edited in the meantime.
+    void (async () => {
+      let refreshed = invoice;
+      try { refreshed = await this.invoiceService.syncClientFromMaster(refreshed); } catch (err) { console.warn('Client sync skipped', err); }
+      refreshed = await this.lrEntryService.syncInvoiceFromLrEntry(refreshed);
+      this.applyInvoiceRefresh(invoice, refreshed);
+    })();
+  }
+
+  // Patches the fields `refreshed` changed relative to `original` onto the
+  // current selected invoice and the list entry.
+  private applyInvoiceRefresh(original: Invoice, refreshed: Invoice): void {
+    if (refreshed === original || !refreshed.id) return;
+    const patch: Partial<Invoice> = {};
+    for (const key of Object.keys(refreshed) as (keyof Invoice)[]) {
+      if (refreshed[key] !== original[key]) (patch as any)[key] = refreshed[key];
+    }
+    if (!Object.keys(patch).length) return;
+    this.patchInvoiceLocally(refreshed.id, patch);
+  }
+
+  private patchInvoiceLocally(id: string, patch: Partial<Invoice>): void {
+    const sel = this.selectedInvoice();
+    if (sel?.id === id) this.selectedInvoice.set({ ...sel, ...patch });
+    this.invoices.update((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   }
 
   backToList(): void {
@@ -547,7 +585,10 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
     try {
       const d = raw?.toDate ? raw.toDate() : new Date(raw?.seconds ? raw.seconds * 1000 : raw);
       if (isNaN(d.getTime())) return '';
-      return d.toISOString().slice(0, 10);
+      // Local calendar date — toISOString() is UTC, which in IST turns a
+      // local-midnight date into the previous day (and an edit-save round
+      // trip would then shift the stored date back a day each time).
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     } catch { return ''; }
   }
 
@@ -632,6 +673,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
 
   openLrModal(): void {
     this.showNewLrForm.set(false);
+    this.editingLrId.set(null);
     this.showLrModal.set(true);
     this.loadLrEntries(true);
   }
@@ -647,6 +689,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
   closeLrModal(): void {
     this.showLrModal.set(false);
     this.showNewLrForm.set(false);
+    this.editingLrId.set(null);
   }
 
   // Only DCs generated after the LR-capture prompt existed — and where a
@@ -656,16 +699,101 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
   // otherwise has nothing to map to. This lets that LR be recorded directly
   // from the Invoice screen instead of being a dead end.
   openNewLrForm(): void {
-    this.newLrForm.set({ lrNo: '', lrDate: new Date().toISOString().slice(0, 10), vehicleNo: '' });
+    this.editingLrId.set(null);
+    this.newLrForm.set({ lrNo: '', lrDate: this.todayIso(), vehicleNo: '' });
     this.showNewLrForm.set(true);
+  }
+
+  // Edit an existing LR Entry (wrong LR No./Date/Vehicle captured at DC
+  // time). Saving re-copies the details onto every invoice mapped to it.
+  openEditLrForm(lr: LrEntry): void {
+    if (!lr.id) return;
+    this.editingLrId.set(lr.id);
+    this.newLrForm.set({
+      lrNo: lr.lrNo || '',
+      lrDate: this.dateToInputValue(lr.lrDate),
+      vehicleNo: lr.vehicleNo || '',
+    });
+    this.showNewLrForm.set(true);
+  }
+
+  // From the Invoice view's LR card - opens the modal straight into editing
+  // the mapped LR (re-read from Firestore so the form never starts stale).
+  async editMappedLrEntry(): Promise<void> {
+    const invoice = this.selectedInvoice();
+    if (!invoice?.lrEntryId) return;
+    this.openLrModal();
+    let lr = this.lrEntries().find((e) => e.id === invoice.lrEntryId) ?? null;
+    try {
+      lr = (await this.lrEntryService.getLrEntryByIdOnce(invoice.lrEntryId)) ?? lr;
+    } catch (err) {
+      console.warn('Could not re-read LR Entry; editing the cached copy', err);
+    }
+    if (!lr) {
+      Swal.fire('Not Found', 'The mapped LR Entry no longer exists. Unmap it and map/create a new one.', 'warning');
+      return;
+    }
+    this.openEditLrForm(lr);
   }
 
   closeNewLrForm(): void {
     this.showNewLrForm.set(false);
+    this.editingLrId.set(null);
   }
 
   updateNewLrField<K extends keyof ReturnType<typeof this.newLrForm>>(field: K, value: string): void {
     this.newLrForm.update((f) => ({ ...f, [field]: value }));
+  }
+
+  // yyyy-MM-dd from the date input -> local-midnight Date (new Date('yyyy-MM-dd')
+  // parses as UTC midnight, which is the previous day west of UTC).
+  private inputDateToDate(value: string): Date | null {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  }
+
+  saveLrForm(): Promise<void> {
+    return this.editingLrId() ? this.saveLrEdit() : this.createAndMapLrEntry();
+  }
+
+  private async saveLrEdit(): Promise<void> {
+    const id = this.editingLrId();
+    const form = this.newLrForm();
+    if (!id || this.isCreatingLr()) return;
+    const lrNo = form.lrNo.trim();
+    if (!lrNo) {
+      Swal.fire('Required', 'Please enter the LR No.', 'warning');
+      return;
+    }
+    const current = this.lrEntries().find((lr) => lr.id === id);
+    const transportKey = (current?.transport || this.selectedInvoice()?.transport || '').trim().toLowerCase();
+    const clash = this.lrEntries().find((lr) => lr.id !== id
+      && lr.lrNo.trim().toLowerCase() === lrNo.toLowerCase()
+      && (lr.transport || '').trim().toLowerCase() === transportKey);
+    if (clash) {
+      Swal.fire('Duplicate LR No.', `LR No. ${clash.lrNo} already exists for this transport${clash.invoiceNos.length ? ` (invoice ${clash.invoiceNos.join(', ')})` : ''}.`, 'warning');
+      return;
+    }
+
+    this.isCreatingLr.set(true);
+    try {
+      const { lrEntry, invoicePatches } = await this.loadingService.run(() =>
+        this.lrEntryService.updateLrEntry(id, {
+          lrNo,
+          lrDate: this.inputDateToDate(form.lrDate),
+          vehicleNo: form.vehicleNo,
+        }));
+      for (const [invoiceId, patch] of invoicePatches) this.patchInvoiceLocally(invoiceId, patch);
+      this.lrEntries.update((list) => list.map((lr) => (lr.id === id ? { ...lr, ...lrEntry, invoiceIds: lr.invoiceIds, invoiceNos: lr.invoiceNos } : lr)));
+      this.closeNewLrForm();
+      const invNos = [...invoicePatches.keys()].map((iid) => this.invoices().find((i) => i.id === iid)?.invoiceNo || iid);
+      Swal.fire({ title: 'Saved', text: `LR ${lrEntry.lrNo} updated${invNos.length ? ` on invoice ${invNos.join(', ')}` : ''}.`, icon: 'success', timer: 1800, showConfirmButton: false });
+    } catch (err: any) {
+      Swal.fire('Error', err?.message || 'Failed to update LR Entry.', 'error');
+    } finally {
+      this.isCreatingLr.set(false);
+      this.loadLrEntries();
+    }
   }
 
   async createAndMapLrEntry(): Promise<void> {
@@ -676,8 +804,15 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
       Swal.fire('Required', 'Please enter the LR No.', 'warning');
       return;
     }
+    // Mapping requires the LR's Transport to equal the invoice's - creating
+    // one for an invoice without Transport only left an orphan LR behind
+    // and then failed the mapping.
+    if (!(invoice.transport || '').trim()) {
+      Swal.fire('Transport Required', 'Set Transport on this invoice first (Edit Transport Details), then create the LR Entry.', 'warning');
+      return;
+    }
 
-    // Same LR No. under the same transporter is the same physical LR — map
+    // Same LR No. under the same transporter is the same physical LR - map
     // the existing entry instead of creating a duplicate one.
     const lrNoKey = form.lrNo.trim().toLowerCase();
     const transportKey = (invoice.transport || '').trim().toLowerCase();
@@ -688,8 +823,36 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
         Swal.fire('LR Already Used', `LR No. ${existing.lrNo} already exists and is mapped to invoice ${existing.invoiceNos.join(', ') || 'another invoice'}.`, 'warning');
         return;
       }
-      this.showNewLrForm.set(false);
-      await this.mapLrEntry(existing);
+      // The date/vehicle typed here used to be silently dropped when the LR
+      // No. already existed - apply them to the existing entry first.
+      this.isCreatingLr.set(true);
+      try {
+        const lrDate = this.inputDateToDate(form.lrDate);
+        const vehicleNo = form.vehicleNo.trim().toUpperCase();
+        let target = existing;
+        const dateChanged = !!lrDate && this.dateToInputValue(existing.lrDate) !== form.lrDate;
+        const vehicleChanged = !!vehicleNo && vehicleNo !== (existing.vehicleNo || '').toUpperCase();
+        if (dateChanged || vehicleChanged) {
+          const { lrEntry, invoicePatches } = await this.lrEntryService.updateLrEntry(existing.id!, {
+            lrNo: existing.lrNo,
+            lrDate,
+            vehicleNo: vehicleNo || existing.vehicleNo,
+          });
+          for (const [invoiceId, patch] of invoicePatches) this.patchInvoiceLocally(invoiceId, patch);
+          target = { ...existing, ...lrEntry, invoiceIds: existing.invoiceIds, invoiceNos: existing.invoiceNos };
+        }
+        this.showNewLrForm.set(false);
+        if (invoice.lrEntryId === target.id) {
+          this.showLrModal.set(false);
+        } else {
+          await this.mapLrEntry(target);
+        }
+      } catch (err: any) {
+        Swal.fire('Error', err?.message || 'Failed to update LR Entry.', 'error');
+      } finally {
+        this.isCreatingLr.set(false);
+        this.loadLrEntries();
+      }
       return;
     }
 
@@ -697,7 +860,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
     try {
       const lrEntry = await this.lrEntryService.createLrEntry({
         lrNo: form.lrNo.trim(),
-        lrDate: form.lrDate ? new Date(form.lrDate) : new Date(),
+        lrDate: this.inputDateToDate(form.lrDate) ?? new Date(),
         transport: invoice.transport,
         transportId: invoice.transportId || undefined,
         vehicleNo: form.vehicleNo.trim().toUpperCase() || undefined,
@@ -727,9 +890,14 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
         { id: invoice.id, invoiceNo: invoice.invoiceNo, transport: invoice.transport, lrEntryId: invoice.lrEntryId },
         lrEntry
       );
-      const updated: Invoice = { ...invoice, lrEntryId: lrEntry.id, lrNo: lrEntry.lrNo, lrDate: lrEntry.lrDate };
-      this.selectedInvoice.set(updated);
-      this.invoices.update((list) => list.map((i) => (i.id === invoice.id ? updated : i)));
+      // Same fields the service just wrote (LR No./Date, Vehicle No.,
+      // Shipment Date) - the Invoice view and print read them off the invoice.
+      this.patchInvoiceLocally(invoice.id, {
+        ...lrInvoicePatch(lrEntry, {}),
+        lrEntryId: lrEntry.id,
+        lrNo: lrEntry.lrNo,
+        lrDate: lrEntry.lrDate,
+      });
       this.showLrModal.set(false);
       Swal.fire({ title: 'Mapped', text: `Invoice mapped to LR ${lrEntry.lrNo}.`, icon: 'success', timer: 1500, showConfirmButton: false });
     } catch (err: any) {
@@ -757,9 +925,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
     this.isMappingLr.set(true);
     try {
       await this.lrEntryService.unmapInvoiceFromLrEntry({ id: invoice.id, invoiceNo: invoice.invoiceNo, lrEntryId: invoice.lrEntryId });
-      const updated: Invoice = { ...invoice, lrEntryId: undefined, lrNo: undefined, lrDate: undefined };
-      this.selectedInvoice.set(updated);
-      this.invoices.update((list) => list.map((i) => (i.id === invoice.id ? updated : i)));
+      this.patchInvoiceLocally(invoice.id, { lrEntryId: undefined, lrNo: undefined, lrDate: undefined });
     } catch (err: any) {
       Swal.fire('Error', err?.message || 'Failed to unmap LR Entry.', 'error');
     } finally {
@@ -823,11 +989,10 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
         fetchLogoDataUri(),
         this.invoiceService.backfillItemDesignInfoIfNeeded(invoice),
       ]);
-      const printInvoice = await this.invoiceService.syncClientFromMaster(invoiceWithDesign);
-      if (printInvoice !== invoice) {
-        this.selectedInvoice.set(printInvoice);
-        this.invoices.update((list) => list.map((i) => (i.id === invoice.id ? printInvoice : i)));
-      }
+      const clientSynced = await this.invoiceService.syncClientFromMaster(invoiceWithDesign);
+      // LR No./Shipment Date/Vehicle No. are printed from the live LR Entry.
+      const printInvoice = await this.lrEntryService.syncInvoiceFromLrEntry(clientSynced);
+      this.applyInvoiceRefresh(invoice, printInvoice);
       const html = this.buildInvoiceHtml(printInvoice, this.companySettings(), logoDataUri);
       win.document.write(html);
       win.document.close();
@@ -864,7 +1029,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
         const ms = raw ? (raw?.toDate ? raw.toDate() : new Date(raw)).getTime() : NaN;
         return Number.isFinite(ms) && ms >= fromMs && ms <= toMs;
       })
-      .sort((a, b) => a.invoiceNo.localeCompare(b.invoiceNo, undefined, { numeric: true }));
+      .sort(compareInvoiceNoAsc);
     if (!dayInvoices.length) {
       Swal.fire('No Invoices', `No invoices found for ${day.split('-').reverse().join('-')}.`, 'info');
       return;
@@ -886,8 +1051,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
         ]);
         return { logoDataUri, invoices };
       });
-      const preparedById = new Map(prepared.invoices.map((inv) => [inv.id, inv]));
-      this.invoices.update((list) => list.map((i) => preparedById.get(i.id) ?? i));
+      prepared.invoices.forEach((inv, i) => this.applyInvoiceRefresh(dayInvoices[i], inv));
 
       const copyLabels = this.dayPdfCopies() === 'all' ? INVOICE_COPY_LABELS : INVOICE_COPY_LABELS.slice(0, 1);
       const company = this.companySettings();
@@ -922,6 +1086,7 @@ ${err?.message || err}</pre>`);
         let inv = invoices[i];
         try { inv = await this.invoiceService.backfillItemDesignInfoIfNeeded(inv); } catch (err) { console.warn(`Design backfill skipped for ${inv.invoiceNo}`, err); }
         try { inv = await this.invoiceService.syncClientFromMaster(inv); } catch (err) { console.warn(`Client sync skipped for ${inv.invoiceNo}`, err); }
+        inv = await this.lrEntryService.syncInvoiceFromLrEntry(inv);
         result[i] = inv;
       }
     };
@@ -1216,15 +1381,16 @@ ${err?.message || err}</pre>`);
       [invoice.clientPlace, invoice.clientState].filter(Boolean).join(', ') + (invoice.clientZipCode ? ' - ' + invoice.clientZipCode : ''),
       invoice.clientPhone ? 'Mobile: ' + invoice.clientPhone : '',
     ].filter(Boolean);
-    const clientAddrHtml = addrLines.map((l) => `<div style="font-size:11px;margin-top:1px">${l}</div>`).join('');
+    // Address blocks print at 13px (customer: +2 sizes over the 11px body text).
+    const clientAddrHtml = addrLines.map((l) => `<div style="font-size:13px;margin-top:1px">${l}</div>`).join('');
 
     const shipToAddrLines = [
       invoice.clientShipToAddress || invoice.clientAddress,
       [invoice.clientShipToPlace || invoice.clientPlace, invoice.clientShipToState || invoice.clientState].filter(Boolean).join(', ') + ((invoice.clientShipToZipCode || invoice.clientZipCode) ? ' - ' + (invoice.clientShipToZipCode || invoice.clientZipCode) : ''),
     ].filter(Boolean);
-    const shipToAddrHtml = shipToAddrLines.map((l) => `<div style="font-size:11px;margin-top:1px">${l}</div>`).join('');
+    const shipToAddrHtml = shipToAddrLines.map((l) => `<div style="font-size:13px;margin-top:1px">${l}</div>`).join('');
 
-    const itemRows = invoice.items.map((item, i) =>
+    const itemRows = this.sortedItems(invoice.items).map((item, i) =>
       `<tr style="background:${i % 2 === 0 ? '#fff' : '#f9f9f9'}">` +
       td(i + 1) + td(item.description, 'text-align:left;font-weight:600') +
       td(item.styleNo || '-') + td(item.sleeveType || '-') + td(item.hsnSac) +
@@ -1277,8 +1443,8 @@ ${err?.message || err}</pre>`);
       ? `<div style="border:1px solid #ccc;padding:5px 8px;font-size:11px">
            <div>IRN : <span style="font-family:monospace;font-size:9px;word-break:break-all">${invoice.irn}</span></div>
            <div style="display:flex;gap:20px;margin-top:2px;flex-wrap:wrap">
-             <div>Ack No. : ${invoice.ackNo || '-'}</div>
-             ${hasEwb ? `<div>Eway Bill No. : ${invoice.ewbNo}</div>` : ''}
+             <div style="font-size:13px">Ack No. : ${invoice.ackNo || '-'}</div>
+             ${hasEwb ? `<div style="font-size:13px">Eway Bill No. : ${invoice.ewbNo}</div>` : ''}
            </div>
          </div>`
       : '';
@@ -1333,7 +1499,8 @@ ${err?.message || err}</pre>`);
       <tr><td style="padding:2px 4px;font-size:11px;color:#555">Destination</td><td style="padding:2px 4px;font-size:11px">: ${invoice.destination || '—'}</td></tr>
       <tr><td style="padding:2px 4px;font-size:11px;color:#555">Transport</td><td style="padding:2px 4px;font-size:11px">: ${invoice.transport || '—'}</td></tr>
       ${invoice.transportGstNo ? `<tr><td style="padding:2px 4px;font-size:11px;color:#555">Transport GSTIN</td><td style="padding:2px 4px;font-size:11px">: ${invoice.transportGstNo}</td></tr>` : ''}
-      <tr><td style="padding:2px 4px;font-size:11px;color:#555">Shipment Date</td><td style="padding:2px 4px;font-size:11px">: ${invoice.shipmentDate ? fmtDate(invoice.shipmentDate) : '—'}</td></tr>
+      <tr><td style="padding:2px 4px;font-size:11px;color:#555">LR No.</td><td style="padding:2px 4px;font-size:11px;font-weight:700">: ${invoice.lrNo || '—'}</td></tr>
+      <tr><td style="padding:2px 4px;font-size:11px;color:#555">Shipment Date</td><td style="padding:2px 4px;font-size:11px">: ${(invoice.shipmentDate || invoice.lrDate) ? fmtDate(invoice.shipmentDate || invoice.lrDate) : '—'}</td></tr>
       <tr><td style="padding:2px 4px;font-size:11px;color:#555">Vehicle No.</td><td style="padding:2px 4px;font-size:11px">: ${invoice.vehicleNo || '—'}</td></tr>
       <tr><td style="padding:2px 4px;font-size:11px;color:#555">Total Pkgs</td><td style="padding:2px 4px;font-size:11px;font-weight:700">: ${invoice.totalPkgs}</td></tr>
       <tr><td style="padding:2px 4px;font-size:11px;color:#555">Agent</td><td style="padding:2px 4px;font-size:11px">: ${invoice.agentName || '—'}</td></tr>

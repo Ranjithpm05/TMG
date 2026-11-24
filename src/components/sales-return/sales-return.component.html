@@ -52,6 +52,8 @@
                   <th class="px-3 py-2.5 text-left">Item</th>
                   <th class="px-3 py-2.5 text-left">Condition</th>
                   <th class="px-3 py-2.5 text-right">Qty</th>
+                  <th class="px-3 py-2.5 text-right">WSP</th>
+                  <th class="px-3 py-2.5 text-right">Disc %</th>
                   <th class="px-3 py-2.5 text-left">Location</th>
                   <th class="px-3 py-2.5 text-left">Remarks</th>
                   <th class="px-3 py-2.5 text-right">Value</th>
@@ -65,6 +67,14 @@
                     <td class="px-3 py-2"><p class="font-bold text-slate-800">{{ l.styleNo }}</p><p class="text-xs text-slate-500">{{ l.color }} · {{ l.size }}@if (l.sleeveType) { · {{ l.sleeveType }} }</p></td>
                     <td class="px-3 py-2"><ng-container *ngTemplateOutlet="conditionPill; context: { $implicit: l.condition }"></ng-container></td>
                     <td class="px-3 py-2 text-right font-black tabular-nums">{{ l.qty }}</td>
+                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums" [class.text-amber-700]="l.basePrice !== undefined && l.price !== l.basePrice">
+                      {{ l.price | number:'1.2-2' }}
+                      @if (l.basePrice !== undefined && l.price !== l.basePrice) { <p class="text-[10px] text-slate-400 line-through">{{ l.basePrice | number:'1.2-2' }}</p> }
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums" [class.text-amber-700]="l.baseDiscountPct !== undefined && l.discountPct !== l.baseDiscountPct">
+                      @if (l.discountPct !== undefined) { {{ l.discountPct }}% } @else { <span class="text-slate-300">–</span> }
+                      @if (l.baseDiscountPct !== undefined && l.discountPct !== l.baseDiscountPct) { <p class="text-[10px] text-slate-400 line-through">{{ l.baseDiscountPct }}%</p> }
+                    </td>
                     <td class="px-3 py-2 text-slate-600">{{ l.location || '–' }}</td>
                     <td class="px-3 py-2 text-slate-600">{{ l.remarks || '–' }}</td>
                     <td class="px-3 py-2 text-right tabular-nums">₹{{ l.totalAmount | number:'1.2-2' }}</td>
@@ -258,7 +268,7 @@
               <p class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">{{ gstError }}</p>
             }
             @if (masterClient(); as mc) {
-              <p class="text-xs text-slate-500">Priced like an invoice to this customer: MRP from Design Master − Margin {{ mc.marginPct || 0 }}% − Discount {{ mc.discountPct || 0 }}% + GST {{ taxRate() }}%.
+              <p class="text-xs text-slate-500">Priced like an invoice to this customer: MRP from Design Master − Margin {{ mc.marginPct || 0 }}% − Discount {{ mc.discountPct || 0 }}% + GST {{ taxRate() }}% — WSP and Disc % can be changed per item.
                 @if (!mc.gstNo) { <span class="font-semibold text-amber-700">No GSTIN — no e-Invoice will be generated (B2C).</span> }
               </p>
             }
@@ -283,7 +293,9 @@
                       <th class="px-3 py-2.5 text-left">Item Code</th>
                       <th class="px-3 py-2.5 text-left">Item</th>
                       <th class="px-3 py-2.5 text-left">HSN / UOM</th>
-                      <th class="px-3 py-2.5 text-right">MRP / Rate</th>
+                      <th class="px-3 py-2.5 text-right">MRP</th>
+                      <th class="px-3 py-2.5 text-right">WSP</th>
+                      <th class="px-3 py-2.5 text-right">Disc %</th>
                       <th class="px-3 py-2.5 text-center text-emerald-700">Fresh</th>
                       <th class="px-3 py-2.5 text-center text-rose-700">Damage</th>
                       <th class="px-3 py-2.5 text-left">Location</th>
@@ -303,7 +315,22 @@
                           </p>
                         </td>
                         <td class="whitespace-nowrap px-3 py-2 text-xs text-slate-600">{{ e.item.hsnSac }} / NOS</td>
-                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ e.item.mrp }} / {{ pricingFor(e.item).price | number:'1.2-2' }}</td>
+                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ e.item.mrp }}</td>
+                        <td class="px-2 py-2">
+                          <input type="number" min="0" step="0.01" [placeholder]="(pricingFor(e.item).price | number:'1.2-2') ?? ''" title="WSP — empty = Client Master price"
+                                 [class]="'w-24 rounded-lg border px-2 py-1 text-right text-sm tabular-nums focus:outline-none disabled:bg-slate-50 ' + (invalidPrice(scanPrice(e)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : e.price !== null && e.price !== pricingFor(e.item).price ? 'border-amber-300 bg-amber-50 focus:border-amber-400' : 'border-slate-200 focus:border-indigo-400')"
+                                 [ngModel]="e.price" (ngModelChange)="setScanRate(e, 'price', $event)">
+                        </td>
+                        <td class="px-2 py-2">
+                          <div class="flex items-center gap-1">
+                            <input type="number" min="0" max="100" step="0.01" [placeholder]="pricingFor(e.item).discountPct + ''" title="Discount % — empty = Client Master discount"
+                                   [class]="'w-24 rounded-lg border px-2 py-1 text-right text-sm tabular-nums focus:outline-none disabled:bg-slate-50  !w-16 ' + (invalidDiscount(scanDiscount(e)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : e.discountPct !== null && e.discountPct !== pricingFor(e.item).discountPct ? 'border-amber-300 bg-amber-50 focus:border-amber-400' : 'border-slate-200 focus:border-indigo-400')"
+                                   [ngModel]="e.discountPct" (ngModelChange)="setScanRate(e, 'discountPct', $event)">
+                            @if (scanEdited(e)) {
+                              <button type="button" (click)="resetScanRate(e)" title="Back to Client Master WSP / discount" class="h-7 w-7 rounded-lg text-xs font-bold text-amber-700 hover:bg-amber-100">↺</button>
+                            }
+                          </div>
+                        </td>
                         <td class="px-2 py-2">
                           <input type="number" min="0" step="1"
                                  class="w-16 rounded-lg border border-emerald-200 px-2 py-1 text-right text-sm font-bold tabular-nums focus:border-emerald-400 focus:outline-none"
@@ -328,7 +355,7 @@
                         </td>
                       </tr>
                     } @empty {
-                      <tr><td colspan="10" class="px-4 py-8 text-center text-sm text-slate-400">No items scanned yet.</td></tr>
+                      <tr><td colspan="12" class="px-4 py-8 text-center text-sm text-slate-400">No items scanned yet.</td></tr>
                     }
                   </tbody>
                 </table>
@@ -341,7 +368,9 @@
                       <div class="min-w-0">
                         <p class="truncate font-bold text-slate-800">{{ e.item.styleNo }} <span class="font-normal text-slate-400">{{ e.item.description }}</span></p>
                         <p class="truncate text-xs text-slate-500">{{ e.item.color }} · {{ e.item.size }}@if (e.item.sleeveType) { · {{ e.item.sleeveType }} } · <span class="font-mono">{{ e.item.barcode }}</span></p>
-                        <p class="text-xs text-slate-500">MRP {{ e.item.mrp }} · Rate {{ pricingFor(e.item).price | number:'1.2-2' }} · ₹{{ scanEntryValue(e) | number:'1.2-2' }}</p>
+                        <p class="text-xs text-slate-500">MRP {{ e.item.mrp }} · WSP {{ scanPrice(e) | number:'1.2-2' }} · Disc {{ scanDiscount(e) }}% · ₹{{ scanEntryValue(e) | number:'1.2-2' }}
+                          @if (scanEdited(e)) { <span class="font-semibold text-amber-700">· modified</span> }
+                        </p>
                       </div>
                       <button (click)="removeScan(e)" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-rose-600">✕</button>
                     </div>
@@ -354,6 +383,12 @@
                              [ngModel]="e.location" (ngModelChange)="setScanText(e, 'location', $event)">
                       <input type="text" placeholder="Remarks" class="rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
                              [ngModel]="e.remarks" (ngModelChange)="setScanText(e, 'remarks', $event)">
+                      <input type="number" min="0" step="0.01" [placeholder]="'WSP ' + (pricingFor(e.item).price | number:'1.2-2')"
+                             class="rounded-lg border px-2 py-1.5 text-sm" [class]="'rounded-lg border px-2 py-1.5 text-sm ' + (invalidPrice(scanPrice(e)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : 'border-slate-200 focus:border-indigo-400')"
+                             [ngModel]="e.price" (ngModelChange)="setScanRate(e, 'price', $event)">
+                      <input type="number" min="0" max="100" step="0.01" [placeholder]="'Disc ' + pricingFor(e.item).discountPct + '%'"
+                             [class]="'rounded-lg border px-2 py-1.5 text-sm ' + (invalidDiscount(scanDiscount(e)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : 'border-slate-200 focus:border-indigo-400')"
+                             [ngModel]="e.discountPct" (ngModelChange)="setScanRate(e, 'discountPct', $event)">
                     </div>
                   </div>
                 } @empty {
@@ -439,7 +474,7 @@
                     <tr class="border-t border-slate-100 text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">
                       <th class="px-3 py-2.5 text-left">Item Code</th>
                       <th class="px-3 py-2.5 text-left">Item</th>
-                      <th class="px-3 py-2.5 text-right">MRP / Rate</th>
+                      <th class="px-3 py-2.5 text-right">MRP</th>
                       <th class="px-3 py-2.5 text-right">Sold</th>
                       <th class="px-3 py-2.5 text-right">Prev. Ret.</th>
                       <th class="px-3 py-2.5 text-right">Eligible</th>
@@ -447,6 +482,9 @@
                       <th class="px-3 py-2.5 text-center text-rose-700">Damage</th>
                       <th class="px-3 py-2.5 text-left">Location</th>
                       <th class="px-3 py-2.5 text-left">Remarks</th>
+                      <th class="px-3 py-2.5 text-right">WSP</th>
+                      <th class="px-3 py-2.5 text-right">Disc %</th>
+                      <th class="px-3 py-2.5 text-right">Value</th>
                       <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
                     </tr>
                   </thead>
@@ -462,7 +500,7 @@
                           </p>
                           @if (!row.inventoryId) { <p class="text-[11px] font-semibold text-rose-600">No matching inventory record — cannot be returned</p> }
                         </td>
-                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.mrp }} / {{ row.price | number:'1.2-2' }}</td>
+                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.mrp }}</td>
                         <td class="px-3 py-2 text-right tabular-nums">{{ row.soldQty }}</td>
                         <td class="px-3 py-2 text-right tabular-nums text-slate-500">{{ row.returnedQty }}</td>
                         <td class="px-3 py-2 text-right font-bold tabular-nums" [class.text-rose-600]="isOver(row)">{{ row.eligibleQty }}</td>
@@ -484,13 +522,29 @@
                           <input type="text" placeholder="Remarks" class="w-32 rounded-lg border border-slate-200 px-2 py-1 text-sm focus:border-indigo-400 focus:outline-none"
                                  [ngModel]="e.remarks" (ngModelChange)="setText(row, 'remarks', $event)">
                         </td>
+                        <td class="px-2 py-2">
+                          <input type="number" min="0" step="0.01" [disabled]="!row.inventoryId" [placeholder]="(row.price | number:'1.2-2') ?? ''" title="WSP — empty = billed rate"
+                                 [class]="'w-24 rounded-lg border px-2 py-1 text-right text-sm tabular-nums focus:outline-none disabled:bg-slate-50 ' + (invalidPrice(rowPrice(row)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : e.price !== null && e.price !== row.price ? 'border-amber-300 bg-amber-50 focus:border-amber-400' : 'border-slate-200 focus:border-indigo-400')"
+                                 [ngModel]="e.price" (ngModelChange)="setRate(row, 'price', $event)">
+                        </td>
+                        <td class="px-2 py-2">
+                          <div class="flex items-center gap-1">
+                            <input type="number" min="0" max="100" step="0.01" [disabled]="!row.inventoryId" [placeholder]="defaultDiscount(row) + ''" title="Discount % — empty = invoice discount"
+                                   [class]="'w-24 rounded-lg border px-2 py-1 text-right text-sm tabular-nums focus:outline-none disabled:bg-slate-50  !w-16 ' + (invalidDiscount(rowDiscount(row)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : e.discountPct !== null && e.discountPct !== defaultDiscount(row) ? 'border-amber-300 bg-amber-50 focus:border-amber-400' : 'border-slate-200 focus:border-indigo-400')"
+                                   [ngModel]="e.discountPct" (ngModelChange)="setRate(row, 'discountPct', $event)">
+                            @if (rowEdited(row)) {
+                              <button type="button" (click)="resetRate(row)" title="Back to billed WSP / invoice discount" class="h-7 w-7 rounded-lg text-xs font-bold text-amber-700 hover:bg-amber-100">↺</button>
+                            }
+                          </div>
+                        </td>
+                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-700">@if (e.fresh + e.damage) { ₹{{ rowValue(row) | number:'1.2-2' }} } @else { <span class="text-slate-300">–</span> }</td>
                         <td class="px-2 py-2 text-right">
                           <button (click)="returnAll(row)" [disabled]="remaining(row) <= 0 || !row.inventoryId" title="Return all remaining as {{ inwardType() }}"
                                   class="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-600 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-40">All</button>
                         </td>
                       </tr>
                     } @empty {
-                      <tr><td colspan="11" class="px-4 py-8 text-center text-sm text-slate-400">No billed items found for this invoice.</td></tr>
+                      <tr><td colspan="14" class="px-4 py-8 text-center text-sm text-slate-400">No billed items found for this invoice.</td></tr>
                     }
                   </tbody>
                 </table>
@@ -509,6 +563,9 @@
                       <button (click)="returnAll(row)" [disabled]="remaining(row) <= 0 || !row.inventoryId" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 disabled:opacity-40">All</button>
                     </div>
                     <p class="mt-1 text-xs text-slate-500">Sold {{ row.soldQty }} · Prev. {{ row.returnedQty }} · <b [class.text-rose-600]="isOver(row)">Eligible {{ row.eligibleQty }}</b></p>
+                    <p class="text-xs text-slate-500">MRP {{ row.mrp }} · WSP {{ rowPrice(row) | number:'1.2-2' }} · Disc {{ rowDiscount(row) }}%@if (e.fresh + e.damage) { · ₹{{ rowValue(row) | number:'1.2-2' }} }
+                      @if (rowEdited(row)) { <span class="font-semibold text-amber-700">· modified</span> }
+                    </p>
                     @if (!row.inventoryId) { <p class="text-[11px] font-semibold text-rose-600">No matching inventory record</p> }
                     <div class="mt-2 grid grid-cols-2 gap-2">
                       <input type="number" min="0" placeholder="Fresh" [disabled]="!row.inventoryId" class="rounded-lg border border-emerald-200 px-2 py-1.5 text-sm font-bold"
@@ -519,6 +576,12 @@
                              [ngModel]="e.location" (ngModelChange)="setText(row, 'location', $event)">
                       <input type="text" placeholder="Remarks" class="rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
                              [ngModel]="e.remarks" (ngModelChange)="setText(row, 'remarks', $event)">
+                      <input type="number" min="0" step="0.01" [disabled]="!row.inventoryId" [placeholder]="'WSP ' + (row.price | number:'1.2-2')"
+                             [class]="'rounded-lg border px-2 py-1.5 text-sm ' + (invalidPrice(rowPrice(row)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : 'border-slate-200 focus:border-indigo-400')"
+                             [ngModel]="e.price" (ngModelChange)="setRate(row, 'price', $event)">
+                      <input type="number" min="0" max="100" step="0.01" [disabled]="!row.inventoryId" [placeholder]="'Disc ' + defaultDiscount(row) + '%'"
+                             [class]="'rounded-lg border px-2 py-1.5 text-sm ' + (invalidDiscount(rowDiscount(row)) ? 'border-rose-400 bg-rose-50 focus:border-rose-500' : 'border-slate-200 focus:border-indigo-400')"
+                             [ngModel]="e.discountPct" (ngModelChange)="setRate(row, 'discountPct', $event)">
                     </div>
                   </div>
                 }
@@ -527,6 +590,27 @@
           }
         }
 
+        }
+
+        @if (lines().length) {
+          <!-- WSP / discount against this return -->
+          <div class="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-xs text-slate-500">
+              <b class="text-slate-700">WSP &amp; Disc %</b> default to the {{ isCustomerMode() ? 'Client Master pricing' : 'invoice' }} and can be changed per line — clear a box to go back to the default.
+              @if (editedLineCount()) { <span class="font-semibold text-amber-700">{{ editedLineCount() }} line(s) modified.</span> }
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600">Discount % for all lines
+                <input type="number" min="0" max="100" step="0.01" placeholder="%"
+                       class="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-sm tabular-nums focus:border-indigo-400 focus:outline-none"
+                       [ngModel]="bulkDiscount()" (ngModelChange)="bulkDiscount.set($event)" (keydown.enter)="applyDiscountToAll()">
+              </label>
+              <button type="button" (click)="applyDiscountToAll()" [disabled]="!canApplyDiscount()"
+                      class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 hover:border-indigo-300 disabled:opacity-40">Apply</button>
+              <button type="button" (click)="resetAllRates()" [disabled]="!editedLineCount()"
+                      class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-40">Reset to defaults</button>
+            </div>
+          </div>
         }
 
         @if (errors().length) {

@@ -7,6 +7,9 @@ import Swal from 'sweetalert2';
 
 const EXCEL_HEADERS = ['StyleNo', 'Color', 'Group', 'SupplierName', 'SupplierCode', 'Size', 'MRP', 'WSP', 'CostPrice', 'Barcode', 'SleeveType', 'FabricDescription'];
 const REQUIRED_HEADERS = ['StyleNo', 'Size', 'MRP', 'WSP', 'Barcode'];
+// Bulk price update of EXISTING design sizes, matched by Barcode. Only Barcode is
+// required; each price column is optional and a blank cell leaves that price as is.
+const PRICE_UPDATE_HEADERS = ['StyleNo', 'Color', 'Size', 'SleeveType', 'Barcode', 'MRP', 'WSP', 'CostPrice'];
 const EXPORT_HEADERS = ['ID', 'StyleNo', 'Color', 'Group', 'SupplierName', 'SupplierCode', 'Size', 'MRP', 'WSP', 'CostPrice', 'Barcode', 'SleeveType', 'FabricDescription', 'CreatedAt', 'UpdatedAt'];
 
 type ViewMode = 'list' | 'form';
@@ -43,15 +46,25 @@ export class DesignMasterComponent implements OnInit {
 
     // --- Pagination and Filtering State ---
     searchTerm = signal('');
+    /** List filter: only designs with at least one size lacking a cost price. */
+    missingCostOnly = signal(false);
     currentPage = signal(1);
     itemsPerPage = signal(10);
 
+    /** Design-size count still lacking a cost price (stock value reports treat them as 0). */
+    missingCostSizeCount = computed(() =>
+        this.designs().reduce((n, d) => n + (d.sizes ?? []).filter(s => !this.hasCostPrice(s)).length, 0)
+    );
+
     filteredDesigns = computed(() => {
         const term = this.searchTerm().toLowerCase();
+        const base = this.missingCostOnly()
+            ? this.designs().filter(d => (d.sizes ?? []).some(s => !this.hasCostPrice(s)))
+            : this.designs();
         if (!term) {
-            return this.designs();
+            return base;
         }
-        return this.designs().filter(design =>
+        return base.filter(design =>
             this.safeLower(design.styleNo).includes(term) ||
             this.safeLower(design.color).includes(term) ||
             this.safeLower(design.group).includes(term) ||
@@ -59,6 +72,28 @@ export class DesignMasterComponent implements OnInit {
             this.safeLower(design.supplierCode).includes(term)
         );
     });
+
+    hasCostPrice(size: SizePrice | undefined): boolean {
+        return (Number(size?.costPrice) || 0) > 0;
+    }
+
+    countMissingCost(design: Design): number {
+        return (design.sizes ?? []).filter(s => !this.hasCostPrice(s)).length;
+    }
+
+    /** "250" / "200 - 260" summary of a design's per-size prices for the list. */
+    priceSummary(design: Design, field: 'price' | 'WSP' | 'costPrice'): string {
+        const values = (design.sizes ?? []).map(s => Number(s[field]) || 0).filter(v => v > 0);
+        if (!values.length) return '-';
+        const min = Math.min(...values), max = Math.max(...values);
+        const fmt = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+        return min === max ? fmt(min) : `${fmt(min)} - ${fmt(max)}`;
+    }
+
+    toggleMissingCostOnly(value: boolean) {
+        this.missingCostOnly.set(value);
+        this.currentPage.set(1);
+    }
 
     private safeLower(value: any): string {
         return (value ?? '').toString().toLowerCase();
@@ -494,8 +529,11 @@ export class DesignMasterComponent implements OnInit {
             if (mrp < 0) { errors.push(`Row ${rowNum}: MRP cannot be negative.`); continue; }
             if (wsp < 0) { errors.push(`Row ${rowNum}: WSP cannot be negative.`); continue; }
 
-            // CostPrice is optional — older import files won't have this column
-            let costPrice = 0;
+            // CostPrice is optional — older import files won't have this column, and
+            // a blank cell must NOT wipe a cost already stored on an existing size
+            // (mergeSizes spreads the incoming size over the stored one), so a
+            // blank/missing cost leaves the key out entirely.
+            let costPrice: number | undefined = undefined;
             if (iCostPrice >= 0) {
                 const costPriceRaw = row[iCostPrice];
                 if (costPriceRaw !== '' && costPriceRaw != null) {
@@ -521,7 +559,7 @@ export class DesignMasterComponent implements OnInit {
             // null (not undefined) — Firestore rejects undefined field values
 
             const sizeObj: SizePrice = {
-                size, price: mrp, WSP: wsp, costPrice, BARCODE: barcode,
+                size, price: mrp, WSP: wsp, ...(costPrice !== undefined ? { costPrice } : {}), BARCODE: barcode,
                 sleeveType,
                 fabricType: iFabric >= 0 ? String(row[iFabric] ?? '').trim() : '',
             };
@@ -642,6 +680,142 @@ export class DesignMasterComponent implements OnInit {
             });
         }
         this.loadDesigns();
+    }
+
+    // --- Bulk price update (existing designs, matched by Barcode) ---
+
+    /**
+     * Template pre-filled with every design size and its current prices, so
+     * the user only fills/changes the CostPrice (or MRP / WSP) cells and
+     * re-imports it with "Update Prices". Sizes missing a cost price come first.
+     */
+    async downloadPriceUpdateTemplate() {
+        const designs = this.designs();
+        if (designs.length === 0) {
+            Swal.fire({ icon: 'info', title: 'No Data', text: 'There are no designs to update.' });
+            return;
+        }
+        try {
+            const XLSX = await import('xlsx');
+            const lines: { missing: boolean; row: any[] }[] = [];
+            for (const design of designs) {
+                for (const size of design.sizes ?? []) {
+                    lines.push({
+                        missing: !this.hasCostPrice(size),
+                        row: [
+                            design.styleNo ?? '', design.color ?? '', size.size ?? '', size.sleeveType ?? '',
+                            String(size.BARCODE ?? ''), size.price ?? '', size.WSP ?? '',
+                            this.hasCostPrice(size) ? Number(size.costPrice) : '',
+                        ],
+                    });
+                }
+            }
+            lines.sort((a, b) => Number(b.missing) - Number(a.missing)
+                || String(a.row[0]).localeCompare(String(b.row[0]), undefined, { numeric: true })
+                || String(a.row[1]).localeCompare(String(b.row[1]))
+                || String(a.row[2]).localeCompare(String(b.row[2]), undefined, { numeric: true }));
+            const ws = XLSX.utils.aoa_to_sheet([PRICE_UPDATE_HEADERS, ...lines.map(l => l.row)]);
+            ws['!cols'] = [{ wch: 15 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Price Update');
+            XLSX.writeFile(wb, `Design_Price_Update_${this.formatTimestamp(null, true)}.xlsx`);
+        } catch (err) {
+            console.error(err);
+            Swal.fire({ icon: 'error', title: 'Download Failed', text: 'Could not generate the price update file.' });
+        }
+    }
+
+    async onPriceUpdateFileSelected(event: Event) {
+        const input = event.target as HTMLInputElement;
+        if (!input.files?.length) return;
+        const file = input.files[0];
+        if (!file.name.match(/\.(xlsx|xls)$/i)) {
+            Swal.fire({ icon: 'error', title: 'Invalid File', text: 'Please upload a valid Excel file (.xlsx or .xls).' });
+            return;
+        }
+
+        Swal.fire({ title: 'Reading file…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        try {
+            const XLSX = await import('xlsx');
+            const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+            const rawData: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+            Swal.close();
+
+            const { updates, errors } = this.parsePriceUpdate(rawData);
+            const errorList = (list: string[]) => `<ul class="list-disc pl-4 space-y-1 text-xs text-left max-h-40 overflow-y-auto mt-1">${list.map(e => `<li>${e}</li>`).join('')}</ul>`;
+            if (updates.length === 0) {
+                await Swal.fire({ icon: 'error', title: 'Nothing to Update', html: errors.length ? errorList(errors) : 'No rows with a price value were found.' });
+                return;
+            }
+
+            const confirm = await Swal.fire({
+                icon: 'info',
+                title: 'Update Prices',
+                html: `<p class="text-lg font-semibold text-green-700">${updates.length} barcode(s) with price values</p>
+                       <p class="text-sm text-gray-500 mt-1">Only the CostPrice / MRP / WSP cells that are filled will be changed.</p>
+                       ${errors.length ? `<div class="mt-3 border-t pt-3 text-yellow-700 text-sm font-semibold">${errors.length} row(s) skipped:</div>${errorList(errors)}` : ''}`,
+                showCancelButton: true,
+                confirmButtonText: 'Update Now',
+                confirmButtonColor: '#4f46e5',
+            });
+            if (!confirm.isConfirmed) return;
+
+            Swal.fire({ title: 'Updating prices…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            const result = await this.designService.updateSizePricesByBarcode(updates);
+            const problems = [
+                ...result.notFound.map(bc => `Barcode '${bc}' not found in Design Master.`),
+                ...result.failed.map(f => `${f.styleNo}: ${f.reason}`),
+            ];
+            await Swal.fire({
+                icon: problems.length ? 'warning' : 'success',
+                title: problems.length ? 'Updated With Warnings' : 'Prices Updated',
+                html: `<p>${result.sizesUpdated} size(s) updated across ${result.designsUpdated} design(s).</p>
+                       ${problems.length ? errorList(problems) : ''}`,
+            });
+            this.loadDesigns();
+        } catch (err: any) {
+            Swal.close();
+            Swal.fire({ icon: 'error', title: 'Error', text: 'Failed to update prices. ' + (err?.message ?? '') });
+        }
+    }
+
+    private parsePriceUpdate(rawData: any[][]): { updates: Array<{ barcode: string; costPrice?: number; price?: number; WSP?: number }>; errors: string[] } {
+        const errors: string[] = [];
+        if (rawData.length < 2) return { updates: [], errors: ['The Excel file has no data rows.'] };
+        const headerLower = rawData[0].map((h: any) => String(h).trim().toLowerCase());
+        const col = (name: string) => headerLower.indexOf(name.toLowerCase());
+        const iBarcode = col('Barcode'), iCost = col('CostPrice'), iMrp = col('MRP'), iWsp = col('WSP');
+        if (iBarcode === -1) return { updates: [], errors: ['Missing required column: Barcode.'] };
+        if (iCost === -1 && iMrp === -1 && iWsp === -1) return { updates: [], errors: ['Add at least one of the columns CostPrice, MRP or WSP.'] };
+
+        const byBarcode = new Map<string, { barcode: string; costPrice?: number; price?: number; WSP?: number }>();
+        for (let i = 1; i < rawData.length; i++) {
+            const row = rawData[i];
+            if (row.every((cell: any) => String(cell ?? '').trim() === '')) continue;
+            const rowNum = i + 1;
+            const barcode = String(row[iBarcode] ?? '').trim();
+            if (!barcode) { errors.push(`Row ${rowNum}: Barcode is required.`); continue; }
+
+            const read = (idx: number, label: string): number | undefined | null => {
+                if (idx < 0) return undefined;
+                const raw = row[idx];
+                if (raw === '' || raw == null) return undefined;
+                const n = parseFloat(String(raw));
+                if (isNaN(n) || n < 0) { errors.push(`Row ${rowNum}: ${label} must be a number of 0 or more.`); return null; }
+                return n;
+            };
+            const costPrice = read(iCost, 'CostPrice'), price = read(iMrp, 'MRP'), WSP = read(iWsp, 'WSP');
+            if (costPrice === null || price === null || WSP === null) continue;
+            if (costPrice === undefined && price === undefined && WSP === undefined) continue; // nothing to change on this row
+
+            byBarcode.set(barcode, {
+                barcode,
+                ...(costPrice !== undefined ? { costPrice } : {}),
+                ...(price !== undefined ? { price } : {}),
+                ...(WSP !== undefined ? { WSP } : {}),
+            });
+        }
+        return { updates: [...byBarcode.values()], errors };
     }
 
     // --- Pagination and Filter Methods ---

@@ -43,6 +43,7 @@ import {
   parseDcPricingInput,
   resolveInvoiceDiscountPct,
 } from '../../services/bulk-flow.engine';
+import { compareInvoiceItemsForPrint } from '../../services/einvoice-ewb.engine';
 import { QzTrayService } from '../../services/qz-tray.service';
 import { getStageBadgeClass, getStageStatusLabel } from '../../services/document-stage.util';
 import { fetchLogoDataUri } from '../../services/company-logo.util';
@@ -52,6 +53,11 @@ import { ScreenNavigationService } from '../../services/screen-navigation.servic
 import {
   DC_DELIVERY_STATUS_LABEL,
   DCDeliverySummary,
+  DeliveryExcelBarcodeInfo,
+  DeliveryExcelResult,
+  buildDeliveryExcelTemplateRows,
+  deliveryExcelBarcodes,
+  parseDeliveryExcel,
   ItemSizeQty,
   buildDeliveryItems,
   dcWithItems,
@@ -64,6 +70,7 @@ import {
 import {
   BoxLabelPrinterSettings,
   buildBoxLabelZplBatch,
+  cartonLabelQty,
   loadBoxLabelSettings,
   saveBoxLabelSettings,
 } from '../../services/box-label-zpl.util';
@@ -85,6 +92,91 @@ import {
 type ViewMode = 'list' | 'view' | 'live-pack' | 'bulk-pack' | 'combine' | 'multi-invoice' | 'box-label-print' | 'mrp-label-print';
 
 const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '2XL', '3XL', '4XL', '5XL', '6XL', 'Free Size'];
+
+function rankSizeLabel(size: string): number {
+  const idx = SIZE_ORDER.indexOf(size);
+  if (idx !== -1) return idx;
+  const n = parseInt(size, 10);
+  return isNaN(n) ? 9999 : 1000 + n;
+}
+
+const cmpText = (a: string | undefined, b: string | undefined) =>
+  String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
+
+/** Design-wise ascending: Style No → Colour → Sleeve → Size (garment size order). */
+function compareDesignOrder(
+  a: { styleNo?: string; color?: string; sleeveType?: string; size?: string },
+  b: { styleNo?: string; color?: string; sleeveType?: string; size?: string },
+): number {
+  return cmpText(a.styleNo, b.styleNo)
+    || cmpText(a.color, b.color)
+    || cmpText(a.sleeveType, b.sleeveType)
+    || (rankSizeLabel(String(a.size ?? '')) - rankSizeLabel(String(b.size ?? '')))
+    || cmpText(a.size, b.size);
+}
+
+/** Extra Order part of a line's requiredQty — see PackingListLine.extraQty. */
+function packingLineExtraQty(line: PackingListLine): number {
+  const required = Math.max(0, Number(line.requiredQty) || 0);
+  let extra = 0;
+  if (line.extraQty != null) {
+    extra = Number(line.extraQty) || 0;
+  } else if ((line.sources ?? []).length) {
+    // Older lines: Party-wise additional Pick List lines have "ADD-" ids
+    // (PickListService — barcode scanned that was not on the Sales Order).
+    extra = line.sources!.filter((s) => s.pickListLineId.startsWith('ADD-')).reduce((sum, s) => sum + s.qty, 0);
+  } else if (!line.pickListLineId || line.pickListLineId.startsWith('ADD-')) {
+    // Hand-added line (addPackingListLine) or a single additional source.
+    extra = required;
+  }
+  return Math.min(required, Math.max(0, extra));
+}
+
+// Checking screen: ONE row per design/colour/sleeve/size — the Sales Order
+// line and any Extra Order line(s) of the same item are merged instead of
+// showing as two split rows. Ticking the row packs every underlying line.
+export interface PackingCheckRow {
+  key: string;
+  styleNo: string;
+  color: string;
+  partName: string;
+  size: string;
+  sleeveType: string;
+  lines: PackingListLine[];
+  requiredQty: number;
+  packedQty: number;
+  orderQty: number;
+  extraQty: number;
+  isPacked: boolean;
+  cartonNos: string[];
+}
+
+// Whole-packing-list one-screen summary: rows = design/colour/sleeve,
+// columns = sizes, with Order / Extra / Total / Packed totals.
+export interface PackingCheckSummaryRow {
+  key: string;
+  styleNo: string;
+  color: string;
+  sleeveType: string;
+  partName: string;
+  bySize: Record<string, { required: number; packed: number }>;
+  orderQty: number;
+  extraQty: number;
+  requiredQty: number;
+  packedQty: number;
+}
+
+export interface PackingCheckSummary {
+  sizes: string[];
+  rows: PackingCheckSummaryRow[];
+  sizeTotals: Record<string, { required: number; packed: number }>;
+  orderQty: number;
+  extraQty: number;
+  requiredQty: number;
+  packedQty: number;
+}
+
+type DcListFilter = 'all' | 'pending' | 'open' | 'partial' | 'delivered' | 'closed' | 'not-invoiced';
 
 // One partial/balance delivery being invoiced — collected by
 // openDeliveryDialog() and handed to generateInvoice(), which bills just this
@@ -396,14 +488,45 @@ export class PackingListComponent implements OnInit, OnDestroy {
     return packingListId ? this.invoiceByPackingListId().get(packingListId) : undefined;
   }
 
+  // DC History: delivery-status filter ("Pending" = open + partially
+  // delivered, i.e. balance qty still to go) plus free-text search over
+  // DC No / Customer / Order (PO) No / Sales Order / Packing List / Place /
+  // Agent / Transport — every term must match (space-separated).
+  dcListFilter = signal<DcListFilter>('all');
+
+  private dcMatchesFilter(dc: DeliveryChallan, filter: DcListFilter, summary?: DCDeliverySummary): boolean {
+    if (filter === 'all') return true;
+    if (filter === 'not-invoiced') return !dc.invoiceNo && !(dc.deliveries ?? []).some((d) => d.invoiceId);
+    const status = summary?.status ?? summarizeDCDelivery(dc).status;
+    if (filter === 'pending') return status === 'open' || status === 'partial';
+    return status === filter;
+  }
+
+  dcFilterCounts = computed(() => {
+    const summaries = this.dcSummaryById();
+    const counts: Record<DcListFilter, number> = { all: 0, pending: 0, open: 0, partial: 0, delivered: 0, closed: 0, 'not-invoiced': 0 };
+    for (const dc of this.deliveryChallans()) {
+      const summary = dc.id ? summaries.get(dc.id) : undefined;
+      for (const key of Object.keys(counts) as DcListFilter[]) {
+        if (this.dcMatchesFilter(dc, key, summary)) counts[key]++;
+      }
+    }
+    return counts;
+  });
+
   filteredDCList = computed(() => {
-    const term = this.searchTerm().trim().toLowerCase();
+    const terms = this.searchTerm().trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const filter = this.dcListFilter();
+    const summaries = this.dcSummaryById();
     return this.deliveryChallans().filter((dc) => {
-      if (!term) return true;
-      return dc.dcNo.toLowerCase().includes(term)
-        || dc.clientName.toLowerCase().includes(term)
-        || dc.salesNos.some((s) => s.toLowerCase().includes(term))
-        || dc.packingListNo.toLowerCase().includes(term);
+      if (!this.dcMatchesFilter(dc, filter, dc.id ? summaries.get(dc.id) : undefined)) return false;
+      if (!terms.length) return true;
+      const haystack = [
+        dc.dcNo, dc.clientName, dc.orderNo, ...(dc.salesNos ?? []), dc.packingListNo,
+        dc.place, dc.agentName, dc.transport, dc.invoiceNo,
+        ...(dc.deliveries ?? []).map((d) => d.invoiceNo),
+      ].filter(Boolean).join(' ').toLowerCase();
+      return terms.every((t) => haystack.includes(t));
     });
   });
   readonly dcRows = new IncrementalList(this.filteredDCList);
@@ -488,7 +611,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
         else map.set(key, { partName: item.partName, styleNo: item.styleNo, color: item.color, qty: item.total });
       }
     }
-    return [...map.values()].sort((a, b) => a.partName.localeCompare(b.partName, undefined, { numeric: true }));
+    return [...map.values()].sort((a, b) => cmpText(a.partName, b.partName) || compareDesignOrder(a, b));
   });
 
   activeCarton = computed(() => {
@@ -632,6 +755,111 @@ export class PackingListComponent implements OnInit, OnDestroy {
   });
 
   customersCount = computed(() => this.liveLinesByCustomer().length);
+
+  // ─── Checking screen: merged Order + Extra rows, design-wise ascending ─────
+
+  // 'checklist' = tick rows for the current customer; 'summary' = the whole
+  // Packing List's quantity on one screen (design × size matrix).
+  liveCheckView = signal<'checklist' | 'summary'>('checklist');
+
+  currentCustomerRows = computed(() => this.mergeCheckRows(this.currentCustomerGroup()?.lines ?? []));
+  liveCheckSummary = computed(() => this.buildCheckSummary(this.liveLines()));
+  viewCheckSummary = computed(() => this.buildCheckSummary(this.viewLines()));
+  sortedViewLines = computed(() => [...this.viewLines()].sort(compareDesignOrder));
+
+  lineExtraQty(line: PackingListLine): number {
+    return packingLineExtraQty(line);
+  }
+
+  private mergeCheckRows(lines: PackingListLine[]): PackingCheckRow[] {
+    const rows = new Map<string, PackingCheckRow>();
+    for (const line of lines) {
+      // partName deliberately not part of the key — an Extra line can carry
+      // a different/blank group than the Sales Order line of the same item.
+      const key = [line.styleNo, line.color, line.sleeveType ?? '', line.size].map((v) => String(v ?? '').trim().toLowerCase()).join('||');
+      let row = rows.get(key);
+      if (!row) {
+        row = {
+          key, styleNo: line.styleNo, color: line.color, partName: line.partName, size: line.size,
+          sleeveType: line.sleeveType ?? '', lines: [], requiredQty: 0, packedQty: 0, orderQty: 0, extraQty: 0,
+          isPacked: false, cartonNos: [],
+        };
+        rows.set(key, row);
+      }
+      const extra = packingLineExtraQty(line);
+      row.lines.push(line);
+      row.requiredQty += line.requiredQty;
+      row.packedQty += line.packedQty;
+      row.extraQty += extra;
+      row.orderQty += Math.max(0, line.requiredQty - extra);
+      if (line.lastCartonNo && !row.cartonNos.includes(line.lastCartonNo)) row.cartonNos.push(line.lastCartonNo);
+      if ((!row.partName || row.partName === 'General') && line.partName) row.partName = line.partName;
+    }
+    for (const row of rows.values()) row.isPacked = row.lines.every((l) => l.status === 'completed');
+    return [...rows.values()].sort(compareDesignOrder);
+  }
+
+  private buildCheckSummary(lines: PackingListLine[]): PackingCheckSummary {
+    const rows = new Map<string, PackingCheckSummaryRow>();
+    const sizeSet = new Set<string>();
+    const sizeTotals: Record<string, { required: number; packed: number }> = {};
+    const summary: PackingCheckSummary = { sizes: [], rows: [], sizeTotals, orderQty: 0, extraQty: 0, requiredQty: 0, packedQty: 0 };
+    for (const line of lines) {
+      const key = [line.styleNo, line.color, line.sleeveType ?? ''].map((v) => String(v ?? '').trim().toLowerCase()).join('||');
+      let row = rows.get(key);
+      if (!row) {
+        row = {
+          key, styleNo: line.styleNo, color: line.color, sleeveType: line.sleeveType ?? '', partName: line.partName,
+          bySize: {}, orderQty: 0, extraQty: 0, requiredQty: 0, packedQty: 0,
+        };
+        rows.set(key, row);
+      }
+      const extra = packingLineExtraQty(line);
+      sizeSet.add(line.size);
+      const cell = (row.bySize[line.size] ??= { required: 0, packed: 0 });
+      cell.required += line.requiredQty;
+      cell.packed += line.packedQty;
+      const total = (sizeTotals[line.size] ??= { required: 0, packed: 0 });
+      total.required += line.requiredQty;
+      total.packed += line.packedQty;
+      row.requiredQty += line.requiredQty;
+      row.packedQty += line.packedQty;
+      row.extraQty += extra;
+      row.orderQty += Math.max(0, line.requiredQty - extra);
+    }
+    summary.sizes = [...sizeSet].sort((a, b) => rankSizeLabel(a) - rankSizeLabel(b));
+    summary.rows = [...rows.values()].sort(compareDesignOrder);
+    for (const row of summary.rows) {
+      summary.orderQty += row.orderQty;
+      summary.extraQty += row.extraQty;
+      summary.requiredQty += row.requiredQty;
+      summary.packedQty += row.packedQty;
+    }
+    return summary;
+  }
+
+  hasCompletedLine(row: PackingCheckRow): boolean {
+    return row.lines.some((l) => l.status === 'completed');
+  }
+
+  isCheckRowBusy(row: PackingCheckRow): boolean {
+    const busy = this.packingInProgress();
+    return row.lines.some((l) => busy.includes(l.lineId));
+  }
+
+  // Ticks (or un-ticks) every underlying line of a merged row — the Sales
+  // Order line and its Extra Order line(s) — through the same per-line
+  // markLinePacked() path (no change to packing/stock behaviour).
+  async markRowPacked(row: PackingCheckRow, packed: boolean) {
+    if (packed && !this.activeBoxNo()) {
+      await Swal.fire({ toast: true, position: 'top-end', icon: 'warning', title: 'Enter a box number first', timer: 2000, showConfirmButton: false });
+      return;
+    }
+    const targets = row.lines.filter((l) => (packed ? l.status !== 'completed' : l.status === 'completed'));
+    for (const line of targets) {
+      await this.markLinePacked(line, packed);
+    }
+  }
 
   // ─── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -2091,7 +2319,11 @@ export class PackingListComponent implements OnInit, OnDestroy {
         + '<div style="display:flex;gap:6px;margin-bottom:6px">'
         + '<button type="button" id="dl-fill" style="padding:3px 8px;font-size:11px;border:1px solid #c7d2fe;border-radius:4px;background:#eef2ff;color:#4338ca">Fill full balance</button>'
         + '<button type="button" id="dl-clear" style="padding:3px 8px;font-size:11px;border:1px solid #e5e7eb;border-radius:4px;background:#fff;color:#374151">Clear all</button>'
+        + '<button type="button" id="dl-xl-template" title="Excel of the pending balance (Deliver Qty pre-filled) - edit and upload back" style="padding:3px 8px;font-size:11px;border:1px solid #bbf7d0;border-radius:4px;background:#f0fdf4;color:#15803d">Download Excel</button>'
+        + '<button type="button" id="dl-xl-upload" title="Fill this delivery&#39;s quantities from an Excel (Design, Shade, Sleeve, MRP, Size, Deliver Qty - or Barcode + Deliver Qty)" style="padding:3px 8px;font-size:11px;border:1px solid #16a34a;border-radius:4px;background:#16a34a;color:#fff">Upload Excel</button>'
+        + '<input type="file" id="dl-xl-file" accept=".xlsx,.xls,.csv" style="display:none">'
         + '<span id="dl-total" style="margin-left:auto;font-weight:700;color:#1d4ed8"></span></div>'
+        + '<div id="dl-xl-msg" style="display:none;margin-bottom:6px;padding:6px 8px;border-radius:4px;font-size:11px;max-height:120px;overflow:auto"></div>'
         + '<div style="overflow:auto;max-height:45vh"><table style="border-collapse:collapse;width:100%">' + head + body + '</table></div>'
         + '<div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">'
         + '<div style="flex:1;min-width:140px"><label style="' + label + '">Delivery Date</label><input id="dl-date" type="date" class="swal2-input" style="margin:0;width:100%" value="' + todayStr + '"></div>'
@@ -2111,6 +2343,47 @@ export class PackingListComponent implements OnInit, OnDestroy {
         inputs.forEach((i) => i.addEventListener('input', recalc));
         popup.querySelector('#dl-fill')!.addEventListener('click', () => { inputs.forEach((i) => (i.value = i.dataset['bal'] ?? '0')); recalc(); });
         popup.querySelector('#dl-clear')!.addEventListener('click', () => { inputs.forEach((i) => (i.value = '0')); recalc(); });
+        popup.querySelector('#dl-xl-template')!.addEventListener('click', () => { void this.downloadDeliveryExcelTemplate(dc); });
+        const fileInput = popup.querySelector<HTMLInputElement>('#dl-xl-file')!;
+        const msgEl = popup.querySelector<HTMLElement>('#dl-xl-msg')!;
+        popup.querySelector('#dl-xl-upload')!.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', async () => {
+          const file = fileInput.files?.[0];
+          fileInput.value = '';
+          if (!file) return;
+          const showMsg = (ok: boolean, html: string) => {
+            msgEl.style.display = 'block';
+            msgEl.style.background = ok ? '#f0fdf4' : '#fef2f2';
+            msgEl.style.border = '1px solid ' + (ok ? '#bbf7d0' : '#fecaca');
+            msgEl.style.color = ok ? '#166534' : '#991b1b';
+            msgEl.innerHTML = html;
+          };
+          try {
+            const parsed = await this.readDeliveryExcel(dc, file);
+            if (parsed.totalQty <= 0) {
+              showMsg(false, '<strong>Nothing filled from ' + esc(file.name) + '.</strong><ul style="margin:4px 0 0 16px;list-style:disc">'
+                + parsed.errors.slice(0, 50).map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul>');
+              return;
+            }
+            // The sheet IS this delivery: listed item/sizes get their qty, everything else 0.
+            for (const r of pendingRows) {
+              sizes.forEach((sz, si) => {
+                const el = popup.querySelector<HTMLInputElement>('#dl-q-' + r.itemIndex + '-' + si);
+                if (el) el.value = String(parsed.requested[r.itemIndex]?.[sz] ?? 0);
+              });
+            }
+            recalc();
+            showMsg(parsed.errors.length === 0,
+              '<strong>Filled ' + parsed.totalQty + ' pcs from ' + parsed.matchedRows + ' row(s) of ' + esc(file.name) + '.</strong>'
+              + (parsed.errors.length
+                ? ' ' + parsed.errors.length + ' row(s) skipped:<ul style="margin:4px 0 0 16px;list-style:disc">'
+                  + parsed.errors.slice(0, 50).map((e) => '<li>' + esc(e) + '</li>').join('')
+                  + (parsed.errors.length > 50 ? '<li>…and ' + (parsed.errors.length - 50) + ' more</li>' : '') + '</ul>'
+                : ' Review the quantities, then continue.'));
+          } catch (err: any) {
+            showMsg(false, 'Could not read the Excel file. ' + esc(err?.message ?? ''));
+          }
+        });
         recalc();
       },
       preConfirm: () => {
@@ -2150,6 +2423,45 @@ export class PackingListComponent implements OnInit, OnDestroy {
       return;
     }
     await this.generateInvoice(packingList, { dc, ...picked });
+  }
+
+  // Pending DC → Excel: one row per pending item/size with Deliver Qty
+  // pre-filled to the full balance (design-wise ascending).
+  private async downloadDeliveryExcelTemplate(dc: DeliveryChallan): Promise<void> {
+    try {
+      const XLSX = await import('xlsx');
+      const ws = XLSX.utils.aoa_to_sheet(buildDeliveryExcelTemplateRows(dc));
+      ws['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 10 }, { wch: 9 }, { wch: 8 }, { wch: 16 }, { wch: 9 }, { wch: 11 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Pending');
+      XLSX.writeFile(wb, `${dc.dcNo}_Pending_Delivery.xlsx`);
+    } catch {
+      await Swal.fire({ icon: 'error', title: 'Download Failed', text: 'Could not generate the Excel file.' });
+    }
+  }
+
+  // Reads an uploaded delivery Excel and matches it to this DC's pending
+  // balance (parseDeliveryExcel). Barcodes, when used instead of Design/
+  // Size, are resolved against Design Master first.
+  private async readDeliveryExcel(dc: DeliveryChallan, file: File): Promise<DeliveryExcelResult> {
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) throw new Error('Please upload an Excel file (.xlsx / .xls / .csv).');
+    const XLSX = await import('xlsx');
+    const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rawRows: unknown[][] = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }) : [];
+    const lookup = new Map<string, DeliveryExcelBarcodeInfo>();
+    for (const barcode of deliveryExcelBarcodes(rawRows)) {
+      const match = await this.designService.findDesignSizeByBarcode(barcode);
+      if (match) {
+        lookup.set(barcode, {
+          styleNo: match.design.styleNo,
+          color: match.design.color ?? '',
+          size: match.sizeEntry.size,
+          sleeveType: match.sizeEntry.sleeveType ?? undefined,
+        });
+      }
+    }
+    return parseDeliveryExcel(dc, rawRows, lookup);
   }
 
   // Explicit cancel/close of the remaining balance — the only way a DC with
@@ -2296,7 +2608,9 @@ export class PackingListComponent implements OnInit, OnDestroy {
     const currentByIndex = new Map((asOf?.items ?? []).map((i) => [i.itemIndex, i.total] as const));
     const showClosed = summary.closedQty > 0;
 
-    const rows = summary.rows.filter((r) => r.originalQty > 0).map((r) => `<tr>
+    const rows = summary.rows.filter((r) => r.originalQty > 0)
+      .sort((a, b) => compareDesignOrder(a.item, b.item) || (a.item.mrp - b.item.mrp))
+      .map((r) => `<tr>
       ${td(`${r.item.styleNo} ${r.item.color}${r.item.sleeveType ? ' · ' + r.item.sleeveType : ''}`, 'text-align:left;font-weight:600')}
       ${td(r.item.mrp ? r.item.mrp.toFixed(2).replace(/\.00$/, '') : '-')}
       ${td(r.originalQty)}
@@ -2363,7 +2677,9 @@ export class PackingListComponent implements OnInit, OnDestroy {
           fetchLogoDataUri(),
           this.invoiceService.backfillItemDesignInfoIfNeeded(invoice),
         ]);
-        const printInvoice = await this.invoiceService.syncClientFromMaster(invoiceWithDesign);
+        const synced = await this.invoiceService.syncClientFromMaster(invoiceWithDesign);
+        // LR No./LR Date/Vehicle No./Shipment Date printed from the live LR Entry.
+        const printInvoice = await this.lrEntryService.syncInvoiceFromLrEntry(synced);
         const html = this.buildInvoiceHtml(printInvoice, logoDataUri);
         win.document.write(html);
         win.document.close();
@@ -2847,11 +3163,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
       }
 
       const sizes = [...sizeSet].sort((a, b) => this.rankSize(a) - this.rankSize(b));
-      const productRows = [...productMap.values()].sort((a, b) => {
-        const styleCompare = a.styleNo.localeCompare(b.styleNo, undefined, { numeric: true });
-        if (styleCompare !== 0) return styleCompare;
-        return a.color.localeCompare(b.color, undefined, { numeric: true });
-      });
+      const productRows = [...productMap.values()].sort((a, b) => compareDesignOrder(a, b) || cmpText(a.part, b.part));
       const sizeTotals = sizes.map((size) => productRows.reduce((sum, row) => sum + (row.qtyBySize.get(size) ?? 0), 0));
       const grandTotal = productRows.reduce((sum, row) => sum + row.total, 0);
 
@@ -3100,7 +3412,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
           ['Customer:', loaded.clientName, '', 'Orders:', (loaded.salesNos ?? []).join(', ')],
           [],
           ['S.No', 'Style No', 'Color', 'Part', 'Size', 'Sleeve', 'Barcode', 'MRP', 'Required Qty', 'Packed Qty'],
-          ...lines.map((line, i) => [
+          ...[...lines].sort(compareDesignOrder).map((line, i) => [
             i + 1, line.styleNo, line.color, line.partName, line.size, line.sleeveType ?? '',
             line.barcode ?? '', mrpByBarcode.get(String(line.barcode ?? '').trim()) ?? 0, line.requiredQty, line.packedQty,
           ]),
@@ -3467,6 +3779,11 @@ export class PackingListComponent implements OnInit, OnDestroy {
     const soOptionsHtml = salesOrderIds.length > 1
       ? salesOrderIds.map((id, i) => `<option value="${i}">${salesNos[i] ?? id}</option>`).join('')
       : '';
+    // The added (Extra) item must go into a box — otherwise box totals and the
+    // Address/Box label "Total Qty" fall short of the DC qty by this amount.
+    const existingCartons = fresh.cartons ?? [];
+    const defaultBox = (this.activeBoxNo() || existingCartons[existingCartons.length - 1]?.cartonNo || '').replace(/"/g, '');
+    const boxRequired = existingCartons.length > 0;
 
     const { value: formValues } = await Swal.fire({
       title: 'Add Item to Packing List',
@@ -3476,6 +3793,8 @@ export class PackingListComponent implements OnInit, OnDestroy {
         + '<input id="add-barcode" class="swal2-input" style="margin:0;width:100%" placeholder="Scan or type barcode" autofocus></div>'
         + '<div><label style="display:block;font-size:11px;font-weight:700;color:#555;margin-bottom:3px">Qty</label>'
         + '<input id="add-qty" type="number" min="1" class="swal2-input" style="margin:0;width:100%" value="1"></div>'
+        + '<div style="margin-top:10px"><label style="display:block;font-size:11px;font-weight:700;color:#555;margin-bottom:3px">Box No.' + (boxRequired ? '' : ' (optional)') + '</label>'
+        + `<input id="add-box" class="swal2-input" style="margin:0;width:100%;text-transform:uppercase" value="${defaultBox}" placeholder="e.g. BOX-001"></div>`
         + (soOptionsHtml
           ? '<div style="margin-top:10px"><label style="display:block;font-size:11px;font-weight:700;color:#555;margin-bottom:3px">Sales Order</label>'
             + `<select id="add-so" class="swal2-select" style="margin:0;width:100%">${soOptionsHtml}</select></div>`
@@ -3491,7 +3810,9 @@ export class PackingListComponent implements OnInit, OnDestroy {
         const soIndex = soSelect ? Number(soSelect.value) : (salesOrderIds.length === 1 ? 0 : -1);
         if (!barcode) { Swal.showValidationMessage('Enter or scan a barcode.'); return; }
         if (!Number.isFinite(qty) || qty <= 0) { Swal.showValidationMessage('Enter a valid quantity.'); return; }
-        return { barcode, qty: Math.floor(qty), soIndex };
+        const cartonNo = (document.getElementById('add-box') as HTMLInputElement).value.trim().toUpperCase();
+        if (boxRequired && !cartonNo) { Swal.showValidationMessage('Enter the Box No. this item is packed in.'); return; }
+        return { barcode, qty: Math.floor(qty), soIndex, cartonNo };
       },
     });
     if (!formValues) return;
@@ -3520,6 +3841,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
           qty: formValues.qty,
           salesOrderId,
           salesNo,
+          cartonNo: formValues.cartonNo || undefined,
         });
         await this.refreshPickListsAndPackingLists();
         const refreshed = await this.packingListService.getPackingListByIdOnce(packingList.id!);
@@ -3952,7 +4274,9 @@ export class PackingListComponent implements OnInit, OnDestroy {
     // replaces every row's unit price; a DC Discount is applied on the total
     // (see dcPricingFields) and carried into its Invoice.
     const marginPct = client?.marginPct ?? 0;
-    const items: DCItem[] = [...rowMap.values()].map((row) => {
+    // Stored design-wise ascending (Style No → Shade → Sleeve → MRP) so the DC,
+    // its prints and the Invoice built from it all list items in that order.
+    const items: DCItem[] = [...rowMap.values()].sort((a, b) => compareDesignOrder(a, b) || (a.mrp - b.mrp)).map((row) => {
       const price = dcUnitPrice(priceAfterMargin(row.mrp, marginPct), pricing);
       const amount = row.total * price;
       return { ...row, price, amount: Math.round(amount * 100) / 100 };
@@ -4064,9 +4388,12 @@ ${allDCHtml}
       });
     });
 
-    // Group items by partName for rowspan
+    // Group items by partName for rowspan — parts and the rows inside each
+    // part print design-wise ascending (Style No → Shade → Sleeve → MRP),
+    // whatever order older DCs were stored in.
     const partGroups = new Map<string, typeof items>();
-    for (const item of items) {
+    const sortedItems = [...items].sort((a, b) => cmpText(a.partName, b.partName) || compareDesignOrder(a, b) || (a.mrp - b.mrp));
+    for (const item of sortedItems) {
       const existing = partGroups.get(item.partName) ?? [];
       existing.push(item);
       partGroups.set(item.partName, existing);
@@ -4300,6 +4627,7 @@ ${deliverySummaryHtml}
       part: string;
       color: string;
       sleeveType: string;
+      mrp: number;
       qtyBySize: Map<string, number>;
       mrpBySize: Map<string, number>;
       total: number;
@@ -4312,7 +4640,11 @@ ${deliverySummaryHtml}
       if (qty <= 0) continue;
       sizeSet.add(line.size);
       const mrp = mrpByBarcode.get(line.barcode ?? '') ?? 0;
-      const key = `${line.styleNo}||${line.partName}||${line.color}||${line.sleeveType ?? ''}`;
+      // MRP is part of the row key and printed in its own MRP column — same
+      // as the DC print (createDCForPackingList/buildCustomerDCHtml): a design
+      // whose MRP changes across sizes prints as separate rows. Sales Order
+      // and Extra Order qty of the same item land in the same row.
+      const key = `${line.styleNo}||${line.partName}||${line.color}||${line.sleeveType ?? ''}||${mrp}`;
       const existing = productMap.get(key);
       if (existing) {
         existing.qtyBySize.set(line.size, (existing.qtyBySize.get(line.size) ?? 0) + qty);
@@ -4324,6 +4656,7 @@ ${deliverySummaryHtml}
           part: line.partName,
           color: line.color,
           sleeveType: line.sleeveType ?? '',
+          mrp,
           qtyBySize: new Map([[line.size, qty]]),
           mrpBySize: mrp > 0 ? new Map([[line.size, mrp]]) : new Map(),
           total: qty,
@@ -4332,11 +4665,9 @@ ${deliverySummaryHtml}
     }
 
     const sizes = [...sizeSet].sort((a, b) => this.rankSize(a) - this.rankSize(b));
-    const productRows = [...productMap.values()].sort((a, b) => {
-      const styleCompare = a.styleNo.localeCompare(b.styleNo, undefined, { numeric: true });
-      if (styleCompare !== 0) return styleCompare;
-      return a.color.localeCompare(b.color, undefined, { numeric: true });
-    });
+    // Design-wise ascending: Style No → Colour → Sleeve → MRP.
+    const productRows = [...productMap.values()].sort((a, b) =>
+      compareDesignOrder(a, b) || cmpText(a.part, b.part) || (a.mrp - b.mrp));
     const sizeTotals = sizes.map((size) => productRows.reduce((sum, row) => sum + (row.qtyBySize.get(size) ?? 0), 0));
     const grandTotal = productRows.reduce((sum, row) => sum + row.total, 0);
 
@@ -4354,8 +4685,8 @@ ${deliverySummaryHtml}
 
     const esc = (value: string) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-    const fixedColsPct = { no: 5, style: 24, color: 11, sleeve: 9, total: 8 };
-    const fixedTotalPct = fixedColsPct.no + fixedColsPct.style + fixedColsPct.color + fixedColsPct.sleeve + fixedColsPct.total;
+    const fixedColsPct = { no: 5, style: 22, color: 11, sleeve: 8, mrp: 8, total: 8 };
+    const fixedTotalPct = fixedColsPct.no + fixedColsPct.style + fixedColsPct.color + fixedColsPct.sleeve + fixedColsPct.mrp + fixedColsPct.total;
     const sizeColPct = sizes.length ? (100 - fixedTotalPct) / sizes.length : 0;
 
     const colGroup = `
@@ -4363,6 +4694,7 @@ ${deliverySummaryHtml}
       <col style="width:${fixedColsPct.style}%">
       <col style="width:${fixedColsPct.color}%">
       <col style="width:${fixedColsPct.sleeve}%">
+      <col style="width:${fixedColsPct.mrp}%">
       ${sizes.map(() => `<col style="width:${sizeColPct}%">`).join('')}
       <col style="width:${fixedColsPct.total}%">`;
 
@@ -4372,6 +4704,7 @@ ${deliverySummaryHtml}
         <th style="text-align:left">Product No.</th>
         <th style="text-align:left">Color</th>
         <th>Sleeve</th>
+        <th>MRP</th>
         ${sizes.map((s) => `<th>${esc(s)}</th>`).join('')}
         <th>Qty</th>
       </tr>`;
@@ -4380,10 +4713,8 @@ ${deliverySummaryHtml}
       const partSuffix = row.part && row.part !== 'General' ? ` (${esc(row.part)})` : '';
       const sizeCells = sizes.map((size) => {
         const qty = row.qtyBySize.get(size) ?? 0;
-        const mrp = row.mrpBySize.get(size) ?? 0;
         if (qty <= 0) return `<td class="qty-cell"><span class="dash">-</span></td>`;
-        const mrpHtml = mrp > 0 ? `<span class="mrp">${mrp.toFixed(2).replace(/\.00$/, '')}</span>` : '';
-        return `<td class="qty-cell"><span class="qty">${qty}</span>${mrpHtml}</td>`;
+        return `<td class="qty-cell"><span class="qty">${qty}</span></td>`;
       }).join('');
       return `
         <tr style="background:${i % 2 === 0 ? '#f8fafc' : '#ffffff'}">
@@ -4391,6 +4722,7 @@ ${deliverySummaryHtml}
           <td style="font-weight:700">${esc(row.styleNo)}${partSuffix}</td>
           <td>${esc(row.color) || '-'}</td>
           <td style="text-align:center">${esc(row.sleeveType) || '-'}</td>
+          <td style="text-align:center;font-weight:700">${row.mrp > 0 ? row.mrp.toFixed(2).replace(/\.00$/, '') : '-'}</td>
           ${sizeCells}
           <td class="row-total">${row.total}</td>
         </tr>`;
@@ -4398,7 +4730,7 @@ ${deliverySummaryHtml}
 
     const totalsRow = `
       <tr class="totals-row">
-        <td colspan="4" style="text-align:right;padding-right:10px">Totals</td>
+        <td colspan="5" style="text-align:right;padding-right:10px">Totals</td>
         ${sizeTotals.map((t) => `<td style="text-align:center">${t}</td>`).join('')}
         <td class="row-total">${grandTotal}</td>
       </tr>`;
@@ -4461,14 +4793,14 @@ ${deliverySummaryHtml}
     const partyProgress = packingList.partyProgress ?? [];
     const dateStr = new Date().toLocaleDateString('en-IN');
 
-    const labelCards = cartons.map((carton) => {
+    const labelCards = cartons.map((carton, cartonIndex) => {
       const soIds = [...new Set(carton.entries.flatMap((e) => e.salesOrderIds))];
       const soNos = [...new Set(carton.entries.flatMap((e) => e.salesNos))];
       const party = partyProgress.find((p) => soIds.includes(p.salesOrderId));
       const customerName = masterClientName || party?.clientName || packingList.clientName;
       const salesNosStr = soNos.length ? soNos.join(', ') : (packingList.salesNos ?? []).join(', ');
 
-      const itemRows = carton.entries.map((e) =>
+      const itemRows = [...carton.entries].sort(compareDesignOrder).map((e) =>
         `<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid #e2e8f0;font-size:10px">
           <span>${e.styleNo} / ${e.color} / ${e.size}${e.sleeveType ? ' / ' + e.sleeveType : ''}</span>
           <strong style="margin-left:8px;white-space:nowrap">&times; ${e.qty}</strong>
@@ -4492,7 +4824,7 @@ ${deliverySummaryHtml}
         <div style="display:flex;justify-content:space-between;align-items:flex-end">
           <div>
             <div style="font-size:9px;color:#64748b;text-transform:uppercase;font-weight:700">Total Pieces</div>
-            <div style="font-size:28px;font-weight:900;color:#0f766e;line-height:1">${carton.totalQty}</div>
+            <div style="font-size:28px;font-weight:900;color:#0f766e;line-height:1">${cartonLabelQty(packingList, cartonIndex)}</div>
           </div>
           <div style="text-align:right">
             <div style="font-size:9px;color:#64748b">Date</div>
@@ -4513,7 +4845,7 @@ ${deliverySummaryHtml}
     const customerName = party?.clientName || packingList.clientName;
     const salesNosStr = soNos.length ? soNos.join(', ') : (packingList.salesNos ?? []).join(', ');
 
-    const itemRows = carton.entries.map((e) =>
+    const itemRows = [...carton.entries].sort(compareDesignOrder).map((e) =>
       `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #e2e8f0;font-size:12px">
         <span>${e.styleNo} / ${e.color} / ${e.size}${e.sleeveType ? ' / ' + e.sleeveType : ''}</span>
         <strong>&times; ${e.qty}</strong>
@@ -4591,7 +4923,7 @@ ${deliverySummaryHtml}
       + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;flex:1;min-height:0">'
       + '<div style="padding:5px 6px;border-right:1px solid #ccc"><div style="' + caption + '">Destination</div><div style="' + value + '">' + (dc?.place || '—') + '</div></div>'
       + '<div style="padding:5px 6px;border-right:1px solid #ccc"><div style="' + caption + '">Transport</div><div style="' + value + '">' + (dc?.transport || packingList.transport || '—') + '</div></div>'
-      + '<div style="padding:5px 6px;background:#f0fdf4"><div style="' + caption + ';color:#047857">Total Qty</div><div style="' + value + ';color:#047857">' + carton.totalQty + ' PCS</div></div></div>'
+      + '<div style="padding:5px 6px;background:#f0fdf4"><div style="' + caption + ';color:#047857">Total Qty</div><div style="' + value + ';color:#047857">' + cartonLabelQty(packingList, cartonIndex) + ' PCS</div></div></div>'
       + '<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-top:1px solid #ccc">'
       + '<div style="border:1.5px solid #0f172a;padding:4px;font-size:6px;font-family:monospace;word-break:break-all;text-align:center;width:76px;line-height:1.4">' + qrData + '</div>'
       + '<div style="font-size:7px;color:#666">Scan for details</div></div></div>';
@@ -4613,10 +4945,20 @@ ${deliverySummaryHtml}
       ? '<img src="' + logoDataUri + '" style="width:90px;height:auto;border-radius:6px;flex-shrink:0;margin-right:14px;object-fit:contain" alt="TMG Logo">'
       : '<div style="width:80px;height:60px;border:1px solid #ccc;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;color:#1e3a8a;text-align:center;flex-shrink:0;margin-right:14px">TMG<br>CLOTHINGS</div>';
     const addrLines = [invoice.clientAddress, [invoice.clientPlace, invoice.clientState].filter(Boolean).join(', ') + (invoice.clientZipCode ? ' - ' + invoice.clientZipCode : ''), invoice.clientPhone ? 'Mobile: ' + invoice.clientPhone : ''].filter(Boolean);
-    const clientAddrHtml = addrLines.map((l) => '<div style="font-size:13px;margin-top:2px">' + l + '</div>').join('');
+    const clientAddrHtml = addrLines.map((l) => '<div style="font-size:15px;margin-top:2px">' + l + '</div>').join('');
     const shipToAddrLines = [invoice.clientShipToAddress || invoice.clientAddress, [invoice.clientShipToPlace || invoice.clientPlace, invoice.clientShipToState || invoice.clientState].filter(Boolean).join(', ') + ((invoice.clientShipToZipCode || invoice.clientZipCode) ? ' - ' + (invoice.clientShipToZipCode || invoice.clientZipCode) : '')].filter(Boolean);
-    const shipToAddrHtml = shipToAddrLines.map((l) => '<div style="font-size:13px;margin-top:2px">' + l + '</div>').join('');
-    const itemRows = invoice.items.map((item, i) => '<tr style="background:' + (i % 2 === 0 ? '#fff' : '#f9f9f9') + '">'
+    const shipToAddrHtml = shipToAddrLines.map((l) => '<div style="font-size:15px;margin-top:2px">' + l + '</div>').join('');
+    // IRN / Ack No / Eway Bill No — only once the e-Invoice is actually generated (same rule as the main invoice print).
+    const irnBlock = invoice.eInvoiceStatus === 'generated' && invoice.irn
+      ? '<div style="border:1px solid #ccc;padding:6px 10px;margin-bottom:10px;font-size:13px">'
+        + '<div>IRN : <span style="font-family:monospace;font-size:11px;word-break:break-all">' + invoice.irn + '</span></div>'
+        + '<div style="display:flex;gap:20px;margin-top:2px;flex-wrap:wrap">'
+        + '<div style="font-size:15px">Ack No. : ' + (invoice.ackNo || '-') + '</div>'
+        + (invoice.ewbNo ? '<div style="font-size:15px">Eway Bill No. : ' + invoice.ewbNo + '</div>' : '')
+        + '</div></div>'
+      : '';
+    const shipmentDateRaw = invoice.shipmentDate || invoice.lrDate;
+    const itemRows = [...invoice.items].sort(compareInvoiceItemsForPrint).map((item, i) => '<tr style="background:' + (i % 2 === 0 ? '#fff' : '#f9f9f9') + '">'
       + td(i + 1) + td(item.description, 'text-align:left;font-weight:600')
       + td(item.styleNo || '-') + td(item.sleeveType || '-') + td(item.hsnSac)
       + td(item.mrp.toFixed(2)) + td(item.uom)
@@ -4651,6 +4993,8 @@ ${deliverySummaryHtml}
       + '<tr><td style="padding:3px 4px;font-size:13px;color:#555">Transport</td><td style="padding:3px 4px;font-size:13px">: ' + (invoice.transport || '—') + '</td></tr>'
       + (invoice.transportGstNo ? '<tr><td style="padding:3px 4px;font-size:13px;color:#555">Transport GSTIN</td><td style="padding:3px 4px;font-size:13px">: ' + invoice.transportGstNo + '</td></tr>' : '')
       + '<tr><td style="padding:3px 4px;font-size:13px;color:#555">Vehicle No.</td><td style="padding:3px 4px;font-size:13px">: ' + (invoice.vehicleNo || '—') + '</td></tr>'
+      + '<tr><td style="padding:3px 4px;font-size:13px;color:#555">LR No.</td><td style="padding:3px 4px;font-size:13px;font-weight:700">: ' + (invoice.lrNo || '—') + '</td></tr>'
+      + '<tr><td style="padding:3px 4px;font-size:13px;color:#555">Shipment Date</td><td style="padding:3px 4px;font-size:13px">: ' + (shipmentDateRaw ? fmtDate(shipmentDateRaw) : '—') + '</td></tr>'
       + '<tr><td style="padding:3px 4px;font-size:13px;color:#555">Total Pkgs</td><td style="padding:3px 4px;font-size:13px;font-weight:700">: ' + invoice.totalPkgs + '</td></tr>'
       + '<tr><td style="padding:3px 4px;font-size:13px;color:#555">Agent</td><td style="padding:3px 4px;font-size:13px">: ' + (invoice.agentName || '—') + '</td></tr>'
       + '</table></div></div>'
@@ -4675,6 +5019,7 @@ ${deliverySummaryHtml}
       + '<tr style="background:#0f172a;color:#fff"><td style="padding:6px 10px;font-size:15px;font-weight:900;border:1px solid #0f172a">TOTAL</td>'
       + '<td style="padding:6px 10px;font-size:16px;font-weight:900;text-align:right;border:1px solid #0f172a">&#x20B9; ' + invoice.totalAmount.toLocaleString('en-IN') + '</td></tr>'
       + '</table></div>'
+      + irnBlock
       + '<div style="border:1px solid #ccc;padding:6px 10px;margin-bottom:10px;font-size:13px"><strong>Rupees :</strong> ' + invoice.amountInWords + '</div>'
       + '<table style="margin-bottom:10px"><thead><tr>'
       + th('HSN/SAC') + th('Taxable Value') + th('CGST %') + th('CGST Amt') + th('SGST %') + th('SGST Amt') + th('IGST %') + th('IGST Amt')

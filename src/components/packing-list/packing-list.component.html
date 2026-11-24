@@ -42,7 +42,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z"/>
             </svg>
           </div>
-          <input type="text" placeholder="Search by pick list, order, client, or DC number..."
+          <input type="text" [placeholder]="listTab() === 'dc-history' ? 'Search DC no, customer, order/PO no, packing list, place, transport...' : 'Search by pick list, order, client, or DC number...'"
             class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-teal-500"
             [ngModel]="searchTerm()" (ngModelChange)="searchTerm.set($event)">
         </div>
@@ -53,6 +53,18 @@
           </button>
         }
         @if (listTab() === 'dc-history') {
+          <select
+            class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            title="Filter DCs by delivery status"
+            [ngModel]="dcListFilter()" (ngModelChange)="dcListFilter.set($event)">
+            <option value="all">All DCs ({{dcFilterCounts().all}})</option>
+            <option value="pending">Pending — balance to deliver ({{dcFilterCounts().pending}})</option>
+            <option value="open">Pending Delivery ({{dcFilterCounts().open}})</option>
+            <option value="partial">Partially Delivered ({{dcFilterCounts().partial}})</option>
+            <option value="delivered">Delivered ({{dcFilterCounts().delivered}})</option>
+            <option value="closed">Balance Closed ({{dcFilterCounts().closed}})</option>
+            <option value="not-invoiced">Not Invoiced ({{dcFilterCounts()['not-invoiced']}})</option>
+          </select>
           <button (click)="openMultiInvoiceFlow()"
             class="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap">
             Create Single Invoice
@@ -799,7 +811,7 @@
   @else if (mode() === 'live-pack') {
     @let packingList = livePackingList();
     @if (packingList) {
-      <div class="max-w-2xl mx-auto space-y-4 pb-10">
+      <div class="mx-auto space-y-4 pb-10" [class.max-w-2xl]="liveCheckView() === 'checklist'" [class.max-w-6xl]="liveCheckView() === 'summary'">
 
         <!-- Header card -->
         <div class="bg-white shadow-lg rounded-2xl p-4">
@@ -978,6 +990,28 @@
           }
         </div>
 
+        <!-- Checking view switch: per-customer tick list, or the WHOLE packing
+             list's qty on one screen (design x size matrix). -->
+        <div class="bg-white shadow-lg rounded-2xl p-1.5 flex gap-1">
+          <button type="button" (click)="liveCheckView.set('checklist')"
+            class="flex-1 px-3 py-2 rounded-xl text-sm font-bold transition-colors"
+            [class.bg-teal-600]="liveCheckView() === 'checklist'" [class.text-white]="liveCheckView() === 'checklist'"
+            [class.text-gray-600]="liveCheckView() !== 'checklist'">
+            Checklist
+          </button>
+          <button type="button" (click)="liveCheckView.set('summary')"
+            class="flex-1 px-3 py-2 rounded-xl text-sm font-bold transition-colors"
+            [class.bg-teal-600]="liveCheckView() === 'summary'" [class.text-white]="liveCheckView() === 'summary'"
+            [class.text-gray-600]="liveCheckView() !== 'summary'">
+            Whole Qty (One Screen)
+          </button>
+        </div>
+
+        @if (liveCheckView() === 'summary') {
+          <div class="bg-white shadow-lg rounded-2xl p-3">
+            <ng-container *ngTemplateOutlet="checkSummaryTpl; context: { $implicit: liveCheckSummary() }"></ng-container>
+          </div>
+        } @else {
         <!-- Customer-wise packing — one customer at a time -->
 
         <!-- Step indicator (shown only when pick list has multiple customers) -->
@@ -1023,11 +1057,13 @@
               </div>
             </div>
 
-            <!-- Item rows -->
+            <!-- Item rows — ONE row per design/colour/sleeve/size (Sales Order
+                 qty + Extra Order qty merged), design-wise ascending. -->
             <div class="divide-y divide-gray-100">
-              @for (line of group.lines; track line.lineId) {
-                @let isPacked = line.status === 'completed';
-                @let isBusy = packingInProgress().includes(line.lineId);
+              @for (row of currentCustomerRows(); track row.key) {
+                @let isPacked = row.isPacked;
+                @let isBusy = isCheckRowBusy(row);
+                @let rowMrp = getLineMrp(row.lines[0]);
                 <div class="px-4 py-3 flex items-center gap-3 transition-colors"
                   [class.bg-green-50]="isPacked">
 
@@ -1044,30 +1080,38 @@
 
                   <!-- Item details -->
                   <div class="flex-1 min-w-0">
-                    <div class="font-bold text-gray-800">{{line.styleNo}}</div>
+                    <div class="font-bold text-gray-800">{{row.styleNo}}</div>
                     <div class="text-xs text-gray-500 mt-0.5">
-                      {{line.color}}
-                      @if (line.size) { <span class="mx-1">·</span> {{line.size}} }
-                      @if (line.sleeveType) { <span class="mx-1">·</span> {{line.sleeveType}} }
+                      {{row.color}}
+                      @if (row.size) { <span class="mx-1">·</span> {{row.size}} }
+                      @if (row.sleeveType) { <span class="mx-1">·</span> {{row.sleeveType}} }
                     </div>
                     <div class="flex items-center gap-3 mt-1.5 flex-wrap">
                       <div class="flex items-baseline gap-1">
                         <span class="text-[10px] uppercase text-gray-400 font-semibold">Qty</span>
                         <span class="text-2xl font-black leading-none"
                           [class.text-green-700]="isPacked"
-                          [class.text-gray-900]="!isPacked">{{line.requiredQty}}</span>
+                          [class.text-gray-900]="!isPacked">{{row.requiredQty}}</span>
                       </div>
-                      @if (getLineMrp(line) > 0) {
-                        <span class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-bold">
-                          MRP &#8377;{{getLineMrp(line).toFixed(2)}}
+                      @if (row.extraQty > 0) {
+                        <span class="px-2 py-0.5 rounded-lg bg-pink-50 text-pink-700 text-[11px] font-bold border border-pink-100">
+                          Order {{row.orderQty}} + Extra {{row.extraQty}}
                         </span>
                       }
-                      @if (isPacked && line.lastCartonNo) {
+                      @if (!isPacked && row.packedQty > 0) {
+                        <span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-700 text-[11px] font-bold">Packed {{row.packedQty}}</span>
+                      }
+                      @if (rowMrp > 0) {
+                        <span class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-bold">
+                          MRP &#8377;{{rowMrp.toFixed(2)}}
+                        </span>
+                      }
+                      @if (row.cartonNos.length) {
                         <span class="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-100 text-teal-700 text-[11px] font-bold">
                           <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                           </svg>
-                          {{line.lastCartonNo}}
+                          {{row.cartonNos.join(', ')}}
                         </span>
                       }
                     </div>
@@ -1076,7 +1120,7 @@
                   <!-- OK / Cancel action buttons -->
                   <div class="flex gap-2 flex-shrink-0">
                     <!-- Tick / OK button -->
-                    <button (click)="markLinePacked(line, true)" [disabled]="isBusy || isPacked"
+                    <button (click)="markRowPacked(row, true)" [disabled]="isBusy || isPacked"
                       class="w-12 h-12 rounded-2xl flex items-center justify-center transition-all border-2 disabled:opacity-40 disabled:cursor-not-allowed"
                       [class.bg-green-500]="isPacked"
                       [class.border-green-500]="isPacked"
@@ -1098,7 +1142,7 @@
                       }
                     </button>
                     <!-- Cancel / X button -->
-                    <button (click)="markLinePacked(line, false)" [disabled]="isBusy || !isPacked"
+                    <button (click)="markRowPacked(row, false)" [disabled]="isBusy || !hasCompletedLine(row)"
                       class="w-12 h-12 rounded-2xl flex items-center justify-center transition-all border-2 disabled:opacity-30 disabled:cursor-not-allowed bg-white border-red-300 hover:bg-red-50">
                       <svg class="w-6 h-6 text-red-400" fill="currentColor" viewBox="0 0 20 20">
                         <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
@@ -1127,6 +1171,7 @@
               </button>
             </div>
           }
+        }
         }
 
       </div>
@@ -1257,6 +1302,12 @@
           }
         </div>
 
+        <!-- Whole quantity on one screen (checking summary) -->
+        <div class="mb-5 bg-white rounded-xl border border-gray-200 p-3">
+          <h3 class="text-base font-bold text-gray-800 mb-2 px-1">Checking Summary — Whole Qty</h3>
+          <ng-container *ngTemplateOutlet="checkSummaryTpl; context: { $implicit: viewCheckSummary() }"></ng-container>
+        </div>
+
         <div class="grid grid-cols-1 xl:grid-cols-[1.2fr,0.8fr] gap-5">
           <!-- Line table -->
           <div class="bg-white rounded-xl overflow-hidden border border-gray-200">
@@ -1286,10 +1337,15 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white">
-                  @for (line of viewLines(); track line.lineId) {
+                  @for (line of sortedViewLines(); track line.lineId) {
+                    @let lineExtra = lineExtraQty(line);
                     <tr class="hover:bg-gray-50">
                       <td class="px-4 py-3">
-                        <div class="font-semibold text-gray-800">{{line.styleNo}}</div>
+                        <div class="font-semibold text-gray-800">{{line.styleNo}}
+                          @if (lineExtra > 0) {
+                            <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-pink-100 text-pink-700">{{lineExtra >= line.requiredQty ? 'Extra' : 'Incl. Extra ' + lineExtra}}</span>
+                          }
+                        </div>
                         <div class="text-xs text-gray-500">{{line.partName}} · {{line.color}} · {{line.size}}{{line.sleeveType ? ' · ' + line.sleeveType : ''}}</div>
                         <div class="text-[11px] text-gray-400 font-mono mt-1">{{line.barcode || '-'}}</div>
                       </td>
@@ -1751,3 +1807,82 @@
   }
 
 </div>
+
+<!-- Whole-quantity checking summary (one screen): rows = design / colour /
+     sleeve (ascending), columns = sizes, cell = packed/to-pack, plus Order /
+     Extra / Total / Packed. Used by the live checking screen and the View. -->
+<ng-template #checkSummaryTpl let-s>
+  @if (s.rows.length === 0) {
+    <div class="px-4 py-6 text-center text-sm text-gray-400">No lines.</div>
+  } @else {
+    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 mb-2 px-1">
+      <span>Designs: <strong class="text-gray-800">{{s.rows.length}}</strong></span>
+      <span>Order: <strong class="text-gray-800">{{s.orderQty}}</strong></span>
+      <span>Extra: <strong class="text-pink-700">{{s.extraQty}}</strong></span>
+      <span>Total: <strong class="text-indigo-700">{{s.requiredQty}}</strong></span>
+      <span>Packed: <strong class="text-green-700">{{s.packedQty}}</strong></span>
+      <span>Pending: <strong [class.text-amber-600]="s.requiredQty - s.packedQty > 0" [class.text-gray-400]="s.requiredQty - s.packedQty <= 0">{{s.requiredQty - s.packedQty}}</strong></span>
+      <span class="text-gray-400">Cell = packed / to pack (single number = fully packed)</span>
+    </div>
+    <div class="overflow-x-auto rounded-lg border border-gray-200">
+      <table class="min-w-full text-[11px] leading-tight">
+        <thead class="bg-gray-800 text-white">
+          <tr>
+            <th class="px-1.5 py-1.5 text-center font-semibold">#</th>
+            <th class="px-1.5 py-1.5 text-left font-semibold">Design</th>
+            <th class="px-1.5 py-1.5 text-left font-semibold">Colour</th>
+            <th class="px-1.5 py-1.5 text-left font-semibold">Sleeve</th>
+            @for (size of s.sizes; track size) {
+              <th class="px-1.5 py-1.5 text-center font-semibold">{{size}}</th>
+            }
+            <th class="px-1.5 py-1.5 text-center font-semibold">Order</th>
+            <th class="px-1.5 py-1.5 text-center font-semibold">Extra</th>
+            <th class="px-1.5 py-1.5 text-center font-semibold">Total</th>
+            <th class="px-1.5 py-1.5 text-center font-semibold">Packed</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100 bg-white">
+          @for (row of s.rows; track row.key; let i = $index) {
+            <tr [class.bg-green-50]="row.packedQty >= row.requiredQty">
+              <td class="px-1.5 py-1 text-center text-gray-400">{{i + 1}}</td>
+              <td class="px-1.5 py-1 font-bold text-gray-800 whitespace-nowrap">{{row.styleNo}}</td>
+              <td class="px-1.5 py-1 text-gray-700 whitespace-nowrap">{{row.color || '-'}}</td>
+              <td class="px-1.5 py-1 text-gray-600 whitespace-nowrap">{{row.sleeveType || '-'}}</td>
+              @for (size of s.sizes; track size) {
+                @let cell = row.bySize[size];
+                <td class="px-1.5 py-1 text-center whitespace-nowrap">
+                  @if (cell && cell.required > 0) {
+                    @if (cell.packed >= cell.required) {
+                      <span class="font-bold text-green-700">{{cell.required}}</span>
+                    } @else {
+                      <span class="font-bold text-amber-700">{{cell.packed}}/{{cell.required}}</span>
+                    }
+                  } @else {
+                    <span class="text-gray-300">-</span>
+                  }
+                </td>
+              }
+              <td class="px-1.5 py-1 text-center font-semibold text-gray-700">{{row.orderQty}}</td>
+              <td class="px-1.5 py-1 text-center font-semibold" [class.text-pink-700]="row.extraQty > 0" [class.text-gray-300]="row.extraQty <= 0">{{row.extraQty || '-'}}</td>
+              <td class="px-1.5 py-1 text-center font-bold text-indigo-700">{{row.requiredQty}}</td>
+              <td class="px-1.5 py-1 text-center font-bold" [class.text-green-700]="row.packedQty >= row.requiredQty" [class.text-amber-700]="row.packedQty < row.requiredQty">{{row.packedQty}}</td>
+            </tr>
+          }
+          <tr class="bg-gray-100 font-bold">
+            <td colspan="4" class="px-1.5 py-1.5 text-right text-gray-700">Grand Total</td>
+            @for (size of s.sizes; track size) {
+              @let t = s.sizeTotals[size];
+              <td class="px-1.5 py-1.5 text-center whitespace-nowrap" [class.text-green-700]="t.packed >= t.required" [class.text-amber-700]="t.packed < t.required">
+                {{t.packed >= t.required ? t.required : t.packed + '/' + t.required}}
+              </td>
+            }
+            <td class="px-1.5 py-1.5 text-center text-gray-800">{{s.orderQty}}</td>
+            <td class="px-1.5 py-1.5 text-center text-pink-700">{{s.extraQty}}</td>
+            <td class="px-1.5 py-1.5 text-center text-indigo-700">{{s.requiredQty}}</td>
+            <td class="px-1.5 py-1.5 text-center" [class.text-green-700]="s.packedQty >= s.requiredQty" [class.text-amber-700]="s.packedQty < s.requiredQty">{{s.packedQty}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  }
+</ng-template>

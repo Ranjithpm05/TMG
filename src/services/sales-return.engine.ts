@@ -259,27 +259,71 @@ export interface CustomerPricing {
   taxRate: number;
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// Editable WSP / discount
+// ═════════════════════════════════════════════════════════════════════════════
+
+/**
+ * WSP (rate) and/or discount % the user typed for a line, replacing the
+ * default from the invoice / Client Master. An absent field keeps the default.
+ */
+export interface PriceOverride {
+  price?: number | null;
+  discountPct?: number | null;
+}
+
+const overridden = (value: number | null | undefined, fallback: number): number =>
+  value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value)) ? fallback : round2(Number(value));
+
+/** Price + discount a line is valued at, and the defaults they replace. */
+export function resolvePricing(
+  defaults: { price: number; discountPct: number }, override?: PriceOverride,
+): { price: number; discountPct: number; basePrice: number; baseDiscountPct: number } {
+  const basePrice = round2(Number(defaults.price) || 0);
+  const baseDiscountPct = round2(Number(defaults.discountPct) || 0);
+  return {
+    price: overridden(override?.price, basePrice),
+    discountPct: overridden(override?.discountPct, baseDiscountPct),
+    basePrice, baseDiscountPct,
+  };
+}
+
+/** True when the WSP or discount of a line differs from its invoice / Client Master default. */
+export function isPriceEdited(l: Pick<SalesReturnLine, 'price' | 'discountPct' | 'basePrice' | 'baseDiscountPct'>): boolean {
+  return (l.basePrice !== undefined && round2(l.price) !== round2(l.basePrice)) ||
+    (l.discountPct !== undefined && l.baseDiscountPct !== undefined && round2(l.discountPct) !== round2(l.baseDiscountPct));
+}
+
 export function makeCustomerLine(
   item: ScannedItem, pricing: CustomerPricing, condition: ReturnCondition, qty: number, location: string, remarks?: string,
+  override?: PriceOverride,
 ): SalesReturnLine {
+  const p = resolvePricing(pricing, override);
   return {
     invoiceId: '', invoiceNo: '',
     lineKey: scanLineKey(item.barcode), dcId: '', itemIndex: -1, size: item.size,
     condition, qty,
     inventoryId: item.inventoryId, barcode: item.barcode,
     styleNo: item.styleNo, color: item.color, ...(item.sleeveType ? { sleeveType: item.sleeveType } : {}),
-    description: item.description, mrp: item.mrp, price: pricing.price, soldQty: 0,
+    description: item.description, mrp: item.mrp,
+    price: p.price, discountPct: p.discountPct, basePrice: p.basePrice, baseDiscountPct: p.baseDiscountPct, soldQty: 0,
     location: location.trim(), ...(remarks?.trim() ? { remarks: remarks.trim() } : {}),
-    ...lineAmounts({ discountPct: pricing.discountPct, cgstRate: 0, sgstRate: 0, igstRate: pricing.taxRate }, qty, pricing.price),
+    ...lineAmounts({ discountPct: p.discountPct, cgstRate: 0, sgstRate: 0, igstRate: pricing.taxRate }, qty, p.price),
     taxRate: pricing.taxRate,
     hsnSac: item.hsnSac,
   };
 }
 
-/** A return line for `qty` pieces of a bill row, valued at the invoice's own rates. */
+/**
+ * A return line for `qty` pieces of a bill row, valued at the invoice's own GST
+ * rate — and at the billed price and invoice discount unless `override` gives
+ * the WSP / discount % agreed with the customer for this return.
+ */
 export function makeLine(
   row: BillRow, rates: TaxRates, condition: ReturnCondition, qty: number, location: string, remarks?: string,
+  override?: PriceOverride,
 ): SalesReturnLine {
+  const p = resolvePricing({ price: row.price, discountPct: Number(rates.discountPct) || 0 }, override);
   return {
     invoiceId: row.invoiceId, invoiceNo: row.invoiceNo,
     ...(row.invoiceDate ? { invoiceDate: row.invoiceDate } : {}),
@@ -287,9 +331,10 @@ export function makeLine(
     condition, qty,
     inventoryId: row.inventoryId ?? '', barcode: row.barcode ?? '',
     styleNo: row.styleNo, color: row.color, ...(row.sleeveType ? { sleeveType: row.sleeveType } : {}),
-    description: row.description, mrp: row.mrp, price: row.price, soldQty: row.soldQty,
+    description: row.description, mrp: row.mrp,
+    price: p.price, discountPct: p.discountPct, basePrice: p.basePrice, baseDiscountPct: p.baseDiscountPct, soldQty: row.soldQty,
     location: location.trim(), ...(remarks?.trim() ? { remarks: remarks.trim() } : {}),
-    ...lineAmounts(rates, qty, row.price),
+    ...lineAmounts({ ...rates, discountPct: p.discountPct }, qty, p.price),
   };
 }
 
@@ -375,7 +420,20 @@ export function validateDraft(input: ReturnDraftInput, rowsByRef?: Map<string, B
     if (customer && l.invoiceId) errors.push(`${label}: a Customer-Based Scanned Return cannot hold invoice lines.`);
     if (!customer && !l.invoiceId) errors.push(`${label}: no invoice — scanned items without a bill belong in a Customer-Based Scanned Return.`);
     if (customer && !l.barcode) errors.push(`${label}: item code is missing.`);
-    if (customer && !(Number(l.price) > 0)) errors.push(`${label}: MRP is ₹0 in Design Master — correct it before returning this item.`);
+    const price = Number(l.price);
+    if (!Number.isFinite(price) || price < 0) errors.push(`${label}: WSP must be ₹0 or more.`);
+    else if (customer && !(price > 0)) {
+      errors.push(Number(l.mrp) > 0 ? `${label}: enter a WSP above ₹0.` : `${label}: MRP is ₹0 in Design Master — correct it before returning this item.`);
+    } else if (!(price > 0) && Number(l.basePrice) > 0) errors.push(`${label}: enter a WSP above ₹0.`);
+    if (l.discountPct !== undefined) {
+      const disc = Number(l.discountPct);
+      if (!Number.isFinite(disc) || disc < 0 || disc > 100) errors.push(`${label}: discount must be between 0 and 100%.`);
+      // The stored value must be the one the edited WSP / discount give — the
+      // credit note, PDF and e-Invoice all read taxableValue straight off the line.
+      else if (Number.isFinite(price) && Math.abs(lineAmounts({ discountPct: disc, cgstRate: 0, sgstRate: 0, igstRate: 0 }, Number(l.qty) || 0, price).taxableValue - Number(l.taxableValue)) > 0.01) {
+        errors.push(`${label}: value does not match its WSP and discount — re-enter the line.`);
+      }
+    }
     if (customer && !l.hsnSac) errors.push(`${label}: HSN code is missing.`);
     if (!Number.isInteger(l.qty) || l.qty <= 0) errors.push(`${label}: quantity must be a whole number above 0.`);
     if (!CONDITIONS.includes(l.condition)) errors.push(`${label}: choose Fresh or Damage.`);

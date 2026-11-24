@@ -805,6 +805,11 @@ export class PackingListService {
       qty: number;
       salesOrderId?: string;
       salesNo?: string;
+      // Box the added item goes into. Without it the qty is packed but sits
+      // in no carton, so carton totals (and the Box/Address label "Total
+      // Qty" built from them) come out short of the DC qty by exactly this
+      // extra amount. Optional only for backward compatibility.
+      cartonNo?: string;
     },
   ): Promise<PackingListLine> {
     const styleNo = input.styleNo.trim();
@@ -818,6 +823,7 @@ export class PackingListService {
     const qty = Math.floor(Number(input.qty));
     const salesOrderId = input.salesOrderId?.trim() || undefined;
     const salesNo = input.salesNo?.trim() || undefined;
+    const cartonNo = input.cartonNo?.trim().toUpperCase() || undefined;
 
     if (!styleNo || !color || !size || !barcode || !inventoryId) throw new Error('item_not_resolved');
     if (!Number.isFinite(qty) || qty <= 0) throw new Error('qty_invalid');
@@ -870,9 +876,15 @@ export class PackingListService {
         status: 'completed',
         sortOrder: 1_000_000 + (packingList.lineCount || 0),
         sources: [],
+        // A hand-added line is always Extra Order (not on the Sales Order).
+        extraQty: qty,
+        lastCartonNo: cartonNo,
         createdAt: now,
         updatedAt: now,
       });
+      const nextCartons = cartonNo
+        ? this.upsertCartons(packingList.cartons ?? [], newLine, cartonNo, qty, now).cartons
+        : null;
 
       const nextTotalRequiredQty = (packingList.totalRequiredQty || 0) + qty;
       const nextTotalPackedQty = (packingList.totalPackedQty || 0) + qty;
@@ -896,6 +908,7 @@ export class PackingListService {
         status: nextStatus,
         partSummaries: nextPartSummaries,
         partyProgress: nextPartyProgress,
+        ...(nextCartons ? { cartons: nextCartons, cartonCount: nextCartons.length } : {}),
         updatedAt: serverTimestamp(),
       }));
 
@@ -1523,6 +1536,8 @@ export class PackingListService {
       const sourcePickListId = String(source.sourcePickListId ?? '').trim();
       const sourceLineId = String(source.lineId ?? '').trim();
       const sourceEntry = sourcePickListId && sourceLineId ? [{ pickListId: sourcePickListId, pickListLineId: sourceLineId, qty: pickedQty }] : [];
+      // Extra Order qty (Party-wise additional scan) — display-only, see PackingListLine.extraQty.
+      const extraQty = source.isAdditional ? pickedQty : 0;
 
       if (!aggregated.has(key)) {
         aggregated.set(key, this.normalizeLine({
@@ -1547,6 +1562,7 @@ export class PackingListService {
           status: 'ready',
           sortOrder: Number(source.sortOrder) || aggregated.size,
           sources: sourceEntry,
+          extraQty: extraQty || undefined,
         }));
         continue;
       }
@@ -1561,6 +1577,7 @@ export class PackingListService {
         existing.salesNos.push(salesNo);
       }
       existing.sources = [...(existing.sources ?? []), ...sourceEntry];
+      if (extraQty > 0) existing.extraQty = (existing.extraQty ?? 0) + extraQty;
       aggregated.set(key, existing);
     }
 
@@ -1723,6 +1740,7 @@ export class PackingListService {
             qty: Math.max(0, Number(s?.qty) || 0),
           }))
         : undefined,
+      extraQty: Number(raw?.extraQty) > 0 ? Math.floor(Number(raw.extraQty)) : undefined,
       createdAt: raw?.createdAt,
       updatedAt: raw?.updatedAt,
     };

@@ -5,10 +5,22 @@
         <h2 class="text-2xl sm:text-3xl font-bold text-gray-800">Inventory</h2>
         <p class="text-sm text-gray-500 mt-1">Live stock levels updated from GRN receipts</p>
       </div>
-      <div class="flex gap-4">
+      <div class="flex flex-wrap gap-4 sm:justify-end">
         <div class="text-right">
           <p class="text-xs text-gray-500 uppercase tracking-wide">Total Stock</p>
           <p class="text-lg font-bold text-indigo-700">{{totalStock()}} pcs</p>
+        </div>
+        <div class="text-right">
+          <p class="text-xs text-gray-500 uppercase tracking-wide">Damage</p>
+          <p class="text-lg font-bold text-red-600">{{totalDamage()}} pcs</p>
+        </div>
+        <div class="text-right">
+          <p class="text-xs text-gray-500 uppercase tracking-wide">Stock Value (Cost)</p>
+          <p class="text-lg font-bold text-amber-700">₹{{totalCostValue() | number:'1.2-2'}}</p>
+        </div>
+        <div class="text-right">
+          <p class="text-xs text-gray-500 uppercase tracking-wide">Stock Value (MRP)</p>
+          <p class="text-lg font-bold text-sky-700">₹{{totalMrpValue() | number:'1.2-2'}}</p>
         </div>
         <div class="text-right">
           <p class="text-xs text-gray-500 uppercase tracking-wide">Stock Value (WSP)</p>
@@ -19,7 +31,8 @@
 
     <!-- Search + Export -->
     <div class="mb-4 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
-      <div class="relative w-full max-w-md">
+      <div class="w-full max-w-md">
+      <div class="relative">
         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
           <svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z"/>
@@ -28,6 +41,14 @@
         <input type="text" placeholder="Search style, color, size, barcode…"
                class="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md text-sm bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                [ngModel]="searchTerm()" (ngModelChange)="onSearch($event)">
+      </div>
+        <label class="mt-2 inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+          <input type="checkbox" class="h-4 w-4 rounded border-gray-300 text-indigo-600" [ngModel]="missingCostOnly()" (ngModelChange)="toggleMissingCostOnly($event)">
+          Only items without Cost Price
+          @if (missingCostCount() > 0) {
+            <span class="px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-semibold" title="Stock with no cost price in GRN or Design Master — counted as 0 in Stock Value (Cost)">{{missingCostCount()}} in stock without cost</span>
+          }
+        </label>
       </div>
       <div class="flex flex-wrap gap-2">
         <button (click)="exportExcel()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
@@ -55,8 +76,13 @@
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Barcode</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Received</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Stock</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Damage pcs held (GRN + sales return) — not sellable">Damage</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Cost (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">MRP (₹)</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">WSP (₹)</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Value (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Stock × Cost Price">Value @ Cost (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Stock × MRP">Value @ MRP (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Stock × WSP">Value @ WSP (₹)</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Last GRN</th>
                 </tr>
             </thead>
@@ -68,6 +94,9 @@
                     <td class="px-4 py-3"><div class="h-3 bg-gray-200 rounded animate-pulse w-24"></div></td>
                     <td class="px-4 py-3 text-right"><div class="h-3 bg-gray-200 rounded animate-pulse w-8 ml-auto"></div></td>
                     <td class="px-4 py-3 text-right"><div class="h-5 bg-gray-200 rounded-full animate-pulse w-10 ml-auto"></div></td>
+                    @for (c of [1,2,3,4,5]; track c) {
+                    <td class="px-4 py-3 text-right"><div class="h-3 bg-gray-200 rounded animate-pulse w-12 ml-auto"></div></td>
+                    }
                     <td class="px-4 py-3 text-right"><div class="h-3 bg-gray-200 rounded animate-pulse w-14 ml-auto"></div></td>
                     <td class="px-4 py-3 text-right"><div class="h-3 bg-gray-200 rounded animate-pulse w-16 ml-auto"></div></td>
                     <td class="px-4 py-3"><div class="h-3 bg-gray-200 rounded animate-pulse w-20"></div></td>
@@ -87,13 +116,18 @@
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Barcode</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Received</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Stock</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Damage pcs held (GRN + sales return) — not sellable">Damage</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Cost (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">MRP (₹)</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">WSP (₹)</th>
-                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Value (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Stock × Cost Price">Value @ Cost (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Stock × MRP">Value @ MRP (₹)</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" title="Stock × WSP">Value @ WSP (₹)</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Last GRN</th>
                 </tr>
             </thead>
             <tbody class="bg-white divide-y divide-gray-100">
-                @for (item of paginatedInventory(); track item.barcode) {
+                @for (item of paginatedInventory(); track item.id ?? item.barcode) {
                 <tr class="hover:bg-gray-50">
                     <td class="px-4 py-3">
                     <div class="font-semibold text-gray-800">{{item.styleNo}}</div>
@@ -118,10 +152,15 @@
                         {{item.currentStock}}
                     </span>
                     </td>
-                    <td class="px-4 py-3 text-right text-gray-700">{{item.WSP | number:'1.2-2'}}</td>
-                    <td class="px-4 py-3 text-right font-medium text-gray-800">
-                    {{((item.currentStock||0) * (item.WSP||0)) | number:'1.2-2'}}
+                    <td class="px-4 py-3 text-right" [class.text-red-600]="item.damage > 0" [class.font-semibold]="item.damage > 0" [class.text-gray-300]="item.damage === 0">{{item.damage || '–'}}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">
+                      @if (item.cost) { {{item.cost | number:'1.2-2'}} } @else { <span class="text-xs font-semibold text-red-600" title="No cost price in GRN or Design Master">Missing</span> }
                     </td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{item.mrp | number:'1.2-2'}}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{item.WSP | number:'1.2-2'}}</td>
+                    <td class="px-4 py-3 text-right font-medium text-amber-800">{{item.costValue | number:'1.2-2'}}</td>
+                    <td class="px-4 py-3 text-right text-gray-700">{{item.mrpValue | number:'1.2-2'}}</td>
+                    <td class="px-4 py-3 text-right font-medium text-gray-800">{{item.wspValue | number:'1.2-2'}}</td>
                     <td class="px-4 py-3 text-xs text-gray-500">{{item.lastGrnNo || '–'}}</td>
                 </tr>
                 }

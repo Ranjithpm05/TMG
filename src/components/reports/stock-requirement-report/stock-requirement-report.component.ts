@@ -9,6 +9,8 @@ import { ReportFilterBarComponent } from '../report-filter-bar/report-filter-bar
 import { ReportStatusComponent } from '../report-status/report-status.component';
 import { ReportPaginationComponent } from '../report-pagination/report-pagination.component';
 import { LoadingService } from '../../../services/loading.service';
+import { DesignService } from '../../../services/design.service';
+import { InventoryService } from '../../../services/inventory.service';
 import { exportRowsToExcel, exportRowsToPdf, printReportRows, type ExportMeta } from '../report-export.util';
 import {
   StockRequirementService, type ItemLevel, type PendingOrderAllocation, type StockItemRow, type StockStatus,
@@ -73,6 +75,13 @@ function financialYearStart(date: Date): string {
 })
 export class StockRequirementReportComponent {
   protected readonly reportTitle = REPORT_TITLE;
+  // Must run BEFORE ReportsDataService / StockRequirementService are injected
+  // (they subscribe to designs / inventory on construction): marks both
+  // session caches stale so opening this report always delta-syncs cost
+  // prices and stock edited elsewhere (Design Master bulk cost update, GRN
+  // approval on another device) instead of showing this session's old copy.
+  // A delta sync reads only the changed docs.
+  private readonly refreshedMasters = (inject(DesignService).markStale(), inject(InventoryService).invalidateCache(), true);
   protected readonly data = inject(ReportsDataService);
   protected readonly stock = inject(StockRequirementService);
   private readonly loadingService = inject(LoadingService);
@@ -90,6 +99,11 @@ export class StockRequirementReportComponent {
     this.data.startDate.set(start);
     this.data.draftStartDate.set(start);
   }
+
+  /** SKUs holding stock with no cost price (GRN or Design Master) — their Stock Value counts as 0. */
+  protected readonly missingCostCount = computed(() =>
+    this.stock.skuRows().filter((r) => r.currentStock > 0 && !r.costPrice).length
+  );
 
   protected readonly isLoading = this.stock.isLoading;
   protected readonly error = this.stock.error;

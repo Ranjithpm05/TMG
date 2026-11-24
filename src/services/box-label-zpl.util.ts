@@ -255,7 +255,7 @@ export function buildBoxLabelZpl(
   lines.push(text(col2X + sc(2), row2CapY, '1', 'TRANSPORT'));
   lines.push(text(col2X + sc(2), row2ValY, '3', dc?.transport || packingList.transport || '-'));
   lines.push(text(col3X + sc(2), row2CapY, '1', 'TOTAL QTY'));
-  lines.push(text(col3X + sc(2), row2ValY, '3', `${carton.totalQty} PCS`));
+  lines.push(text(col3X + sc(2), row2ValY, '3', `${cartonLabelQty(packingList, cartonIndex)} PCS`));
   lines.push(bar(col2X, sc(82), sc(0.3), H - sc(82)));
   lines.push(bar(col3X, sc(82), sc(0.3), H - sc(82)));
 
@@ -271,6 +271,25 @@ export function buildBoxLabelZpl(
 
   lines.push('^XZ');
   return lines.join('\n');
+}
+
+/**
+ * Qty printed as a box's "Total Qty" on the Box / Address label. Normally the
+ * carton's own total — but an Extra item added to the Packing List by hand
+ * before the fix in PackingListService.addPackingListLine was packed without
+ * being put in any carton, so the carton totals summed to less than the DC
+ * qty (= packed qty). That unboxed remainder is shown on the LAST box, so the
+ * labels always add up to the DC qty, Extra Order included.
+ */
+export function cartonLabelQty(packingList: PackingList, cartonIndex: number): number {
+  const cartons = packingList.cartons ?? [];
+  const carton = cartons[cartonIndex];
+  if (!carton) return 0;
+  const own = Math.max(0, Number(carton.totalQty) || 0);
+  if (cartonIndex !== cartons.length - 1) return own;
+  const boxed = cartons.reduce((sum, c) => sum + Math.max(0, Number(c.totalQty) || 0), 0);
+  const unboxed = Math.max(0, (Number(packingList.totalPackedQty) || 0) - boxed);
+  return own + unboxed;
 }
 
 /** Joins several single-label ZPL streams into one multi-label batch job. */

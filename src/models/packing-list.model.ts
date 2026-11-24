@@ -41,6 +41,13 @@ export interface PackingListLine {
   // Qty back to a specific Sales Order/additional Pick List line without
   // re-deriving a guess from style/color/size alone.
   sources?: PackingListLineSource[];
+  // Portion of requiredQty that is Extra Order (not on the Sales Order):
+  // Party-wise "Additional/Extra" Pick List lines (PickListLine.isAdditional)
+  // or an item added to the Packing List by hand (addPackingListLine).
+  // Display-only — lets the checking screen show "Order + Extra" on ONE row
+  // per design/size instead of two split rows. Absent on older lines; see
+  // PackingListComponent.lineExtraQty for the fallback derivation.
+  extraQty?: number;
 }
 
 export interface PackingCartonEntry {

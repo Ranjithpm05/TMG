@@ -5,7 +5,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Design, SizePrice } from '../../models/design.model';
-import { GoodsInward, GoodsInwardItem } from '../../models/goods-inward.model';
+import { GoodsInward, GoodsInwardItem, grnDamageQty, grnFreshQty, grnTotalQty } from '../../models/goods-inward.model';
 import { DesignService } from '../../services/design.service';
 import { GoodsInwardService } from '../../services/goods-inward.service';
 import Swal from 'sweetalert2';
@@ -59,14 +59,48 @@ const EMPTY_GRN: Omit<GoodsInward, 'id'> = {
 
 const SIZE_ORDER = ['XS','S','M','L','XL','XXL','XXXL','2XL','3XL','4XL','5XL','6XL','Free Size'];
 
+function sizeRank(size: string): number {
+  const i = SIZE_ORDER.indexOf(String(size ?? '').trim());
+  return i === -1 ? SIZE_ORDER.length : i;
+}
+
+const cmpText = (a: unknown, b: unknown) =>
+  String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
+
+/** Ascending Design/Style No -> Colour -> Sleeve -> Size (size chart order, then natural) — used by every GRN line listing and print. */
+function compareGrnItems(a: GoodsInwardItem, b: GoodsInwardItem): number {
+  return cmpText(a.styleNo, b.styleNo)
+    || cmpText(a.color, b.color)
+    || cmpText(a.sleeveType, b.sleeveType)
+    || sizeRank(a.size) - sizeRank(b.size)
+    || cmpText(a.size, b.size);
+}
+
+type EditableItemField = 'receivedQty' | 'damageQty' | 'costPrice' | 'price';
+
+type PreviewRow = {
+  label: string; subLabel: string; items: GoodsInwardItem[];
+  fresh: number; damage: number; total: number;
+  WSP: number; MRP: number; costPrice: number;
+  /** Fresh pcs x WSP (sellable value, as before). */
+  value: number;
+  /** All received pcs (fresh + damage) x cost price. */
+  costValue: number;
+};
+
 // ── Excel Import ──────────────────────────────────────────────────────────────
-const EXCEL_HEADERS    = ['SupplierName', 'InvoiceNo', 'InvoiceDate', 'ReceivedDate', 'StyleNo', 'Color', 'Size', 'Barcode', 'ReceivedQty', 'Remarks'];
+// ReceivedQty = FRESH pcs. DamageQty / CostPrice / MRP are optional — a blank
+// CostPrice / MRP takes the Design Master value for that barcode.
+const EXCEL_HEADERS    = ['SupplierName', 'InvoiceNo', 'InvoiceDate', 'ReceivedDate', 'StyleNo', 'Color', 'Size', 'Barcode', 'ReceivedQty', 'DamageQty', 'CostPrice', 'MRP', 'Remarks'];
 const REQUIRED_HEADERS = ['SupplierName', 'InvoiceNo', 'Barcode', 'ReceivedQty'];
 
 type ImportRow = {
   rowNum:       number;
   barcode:      string;
   qty:          number;
+  damageQty:    number;
+  costPrice?:   number;
+  mrp?:         number;
 };
 
 type ImportGroup = {
@@ -111,6 +145,10 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
   filterToDate   = signal(this.currentMonthEnd());
   currentPage    = signal(1);
   itemsPerPage   = signal(10);
+  /** List order by Inward No — ascending by default (customer request: every print/view list ascending). */
+  sortAsc        = signal(true);
+
+  toggleSortOrder() { this.sortAsc.update(v => !v); this.currentPage.set(1); }
 
   filteredGrns = computed(() => {
     const term   = this.searchTerm().toLowerCase();
@@ -130,7 +168,7 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
       return g.grnNo.toLowerCase().includes(term) ||
              g.supplierName.toLowerCase().includes(term) ||
              g.invoiceNo.toLowerCase().includes(term);
-    });
+    }).sort((a, b) => this.sortAsc() ? cmpText(a.grnNo, b.grnNo) : cmpText(b.grnNo, a.grnNo));
   });
 
   totalPages    = computed(() => Math.max(1, Math.ceil(this.filteredGrns().length / this.itemsPerPage())));
@@ -139,8 +177,10 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
     return this.filteredGrns().slice(start, start + this.itemsPerPage());
   });
 
-  viewTotalReceived = computed(() => (this.viewGrn()?.items ?? []).reduce((s, i) => s + (Number(i.receivedQty) || 0), 0));
-  viewTotalValue    = computed(() => (this.viewGrn()?.items ?? []).reduce((s, i) => s + ((Number(i.receivedQty) || 0) * (Number(i.WSP) || 0)), 0));
+  viewTotalReceived  = computed(() => (this.viewGrn()?.items ?? []).reduce((s, i) => s + grnFreshQty(i), 0));
+  viewTotalDamage    = computed(() => (this.viewGrn()?.items ?? []).reduce((s, i) => s + grnDamageQty(i), 0));
+  viewTotalValue     = computed(() => (this.viewGrn()?.items ?? []).reduce((s, i) => s + grnFreshQty(i) * (Number(i.WSP) || 0), 0));
+  viewTotalCostValue = computed(() => (this.viewGrn()?.items ?? []).reduce((s, i) => s + grnTotalQty(i) * (Number(i.costPrice) || 0), 0));
 
   // ── Manual Design Picker ──────────────────────────────────────────────────────
   designPickerVisible = signal(false);
@@ -235,7 +275,8 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
         ...grn, items: [...grn.items, {
           designId: design.id ?? '', styleNo: design.styleNo, color: design.color ?? '',
           group: design.group ?? '', size: size.size, sleeveType: size.sleeveType ?? undefined,
-          barcode, fabricType: size.fabricType ?? '', receivedQty: qty, WSP: size.WSP, price: size.price
+          barcode, fabricType: size.fabricType ?? '', receivedQty: qty, damageQty: 0,
+          WSP: size.WSP, price: size.price, costPrice: Number(size.costPrice) || 0
         }]
       };
     });
@@ -246,15 +287,29 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
   }
 
   updateItemQty(barcode: string, value: string) {
+    this.updateItemField(barcode, 'receivedQty', value);
+  }
+
+  /** Fresh / Damage qty are whole pcs; Cost Price / MRP are money (2 dp). Negative input is clamped to 0. */
+  updateItemField(barcode: string, field: EditableItemField, value: unknown) {
+    const isQty = field === 'receivedQty' || field === 'damageQty';
+    const raw = isQty ? parseInt(String(value ?? ''), 10) : parseFloat(String(value ?? ''));
+    const n = Math.max(0, Number.isFinite(raw) ? raw : 0);
+    const next = isQty ? n : Math.round(n * 100) / 100;
     this.editableGrn.update(grn => ({
-      ...grn, items: grn.items.map(i => i.barcode === barcode
-        ? { ...i, receivedQty: Math.max(0, parseInt(value, 10) || 0) } : i)
+      ...grn, items: grn.items.map(i => i.barcode === barcode ? { ...i, [field]: next } : i)
     }));
   }
 
-  formItems     = computed(() => this.editableGrn().items ?? []);
-  totalReceived = computed(() => this.formItems().reduce((s, i) => s + (Number(i.receivedQty) || 0), 0));
-  totalValue    = computed(() => this.formItems().reduce((s, i) => s + ((Number(i.receivedQty) || 0) * (Number(i.WSP) || 0)), 0));
+  freshQty  = grnFreshQty;
+  damageQty = grnDamageQty;
+  totalQty  = grnTotalQty;
+
+  formItems      = computed(() => [...(this.editableGrn().items ?? [])].sort(compareGrnItems));
+  totalReceived  = computed(() => this.formItems().reduce((s, i) => s + grnFreshQty(i), 0));
+  totalDamage    = computed(() => this.formItems().reduce((s, i) => s + grnDamageQty(i), 0));
+  totalValue     = computed(() => this.formItems().reduce((s, i) => s + grnFreshQty(i) * (Number(i.WSP) || 0), 0));
+  totalCostValue = computed(() => this.formItems().reduce((s, i) => s + grnTotalQty(i) * (Number(i.costPrice) || 0), 0));
 
   // ── Date helpers ──────────────────────────────────────────────────────────────
   private currentMonthStart(): string {
@@ -300,7 +355,12 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
   }
 
   showEditForm(grn: GoodsInward) {
-    this.editableGrn.set(JSON.parse(JSON.stringify(grn)));
+    const copy: GoodsInward = JSON.parse(JSON.stringify(grn));
+    // GRNs saved before lines carried a cost price: prefill it from Design Master (still editable).
+    const barcodeMap = this.getBarcodeMap();
+    copy.items = (copy.items ?? []).map(i => (Number(i.costPrice) || 0) > 0 ? i
+      : { ...i, costPrice: Number(barcodeMap.get(String(i.barcode))?.size.costPrice) || 0 });
+    this.editableGrn.set(copy);
     this.mode.set('form');
   }
 
@@ -329,6 +389,7 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
     if (!grn.supplierName.trim()) { Swal.fire({ icon: 'warning', title: 'Validation', text: 'Please enter the supplier name.' }); return; }
     if (!grn.invoiceNo.trim())    { Swal.fire({ icon: 'warning', title: 'Validation', text: 'Please enter the invoice number.' }); return; }
     if (grn.items.length === 0)   { Swal.fire({ icon: 'warning', title: 'Validation', text: 'Please add at least one item.' }); return; }
+    if (!grn.items.some(i => grnTotalQty(i) > 0)) { Swal.fire({ icon: 'warning', title: 'Validation', text: 'Enter a Fresh or Damage qty on at least one line.' }); return; }
 
     const payload = { ...(grn as any), status: 'Pending' as const } as Omit<GoodsInward, 'id'>;
     this.isSaving.set(true);
@@ -346,16 +407,26 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
   }
 
   async deleteGrn(grn: GoodsInward) {
+    if (grn.status === 'Approving') {
+      Swal.fire({ icon: 'warning', title: 'Approval In Progress', text: 'This GRN is being approved. Wait for it to finish before deleting.' });
+      return;
+    }
+    const approved = grn.status === 'Approved';
+    const fresh = this.getGrnTotalReceived(grn), damage = this.getGrnTotalDamage(grn);
     const r = await Swal.fire({
-      title: 'Delete GRN?', text: `"${grn.grnNo}" will be permanently deleted.`,
+      title: 'Delete GRN?',
+      html: approved
+        ? `"${grn.grnNo}" is <b>Approved</b>. Deleting it will also <b>reverse its stock</b>: ${fresh} fresh pcs will be removed from inventory` +
+          (damage > 0 ? ` and ${damage} damage pcs from damage stock` : '') + '. This cannot be undone.'
+        : `"${grn.grnNo}" will be permanently deleted.`,
       icon: 'warning', showCancelButton: true,
-      confirmButtonColor: '#dc2626', confirmButtonText: 'Yes, delete'
+      confirmButtonColor: '#dc2626', confirmButtonText: approved ? 'Yes, delete & reverse stock' : 'Yes, delete'
     });
     if (!r.isConfirmed) return;
     try {
       Swal.fire({ title: 'Deleting…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-      await this.grnService.deleteGoodsInward(grn.id!);
-      await Swal.fire({ icon: 'success', title: 'Deleted', timer: 1500, showConfirmButton: false });
+      const { reversedStock } = await this.grnService.deleteGoodsInward(grn.id!);
+      await Swal.fire({ icon: 'success', title: 'Deleted', text: reversedStock ? 'Stock from this GRN has been reversed.' : undefined, timer: 1800, showConfirmButton: false });
       this.refreshGrns();
     } catch (err: any) {
       Swal.fire({ icon: 'error', title: 'Error', text: err?.message ?? 'Failed to delete GRN.' });
@@ -365,7 +436,8 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
   async approveGrn(grn: GoodsInward) {
     const confirmed = await Swal.fire({
       title: 'Approve this GRN?',
-      text: `${grn.grnNo} — ${grn.items.length} line(s), ${this.getGrnTotalReceived(grn)} pcs will be added to inventory.`,
+      text: `${grn.grnNo} — ${grn.items.length} line(s): ${this.getGrnTotalReceived(grn)} fresh pcs will be added to inventory` +
+            (this.getGrnTotalDamage(grn) > 0 ? `, ${this.getGrnTotalDamage(grn)} damage pcs to damage stock (not sellable).` : '.'),
       icon: 'question', showCancelButton: true,
       confirmButtonColor: '#16a34a', confirmButtonText: 'Yes, Approve'
     });
@@ -411,15 +483,15 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
       const XLSX = await import('xlsx');
       const rows = [
         EXCEL_HEADERS,
-        ['Regent Creation Pvt Ltd', 'INV-2025-101', '2026-08-01', '2026-08-03', 'STYLE001', 'Red',   'M',  '1234567890128', 20, 'First batch'],
-        ['Regent Creation Pvt Ltd', 'INV-2025-101', '2026-08-01', '2026-08-03', 'STYLE001', 'Red',   'L',  '1234567890142', 15, 'First batch'],
-        ['Regent Creation Pvt Ltd', 'INV-2025-101', '2026-08-01', '2026-08-03', 'STYLE002', 'Blue',  '32', '9876543210987', 10, 'First batch'],
-        ['Fabtex Textiles',         'INV-2025-205', '2026-08-02', '2026-08-03', 'STYLE003', 'Black', 'XL', '1112223334445', 25, ''],
+        ['Regent Creation Pvt Ltd', 'INV-2025-101', '2026-08-01', '2026-08-03', 'STYLE001', 'Red',   'M',  '1234567890128', 20, 2, 250, 599, 'First batch'],
+        ['Regent Creation Pvt Ltd', 'INV-2025-101', '2026-08-01', '2026-08-03', 'STYLE001', 'Red',   'L',  '1234567890142', 15, 0, '',  '',  'First batch'],
+        ['Regent Creation Pvt Ltd', 'INV-2025-101', '2026-08-01', '2026-08-03', 'STYLE002', 'Blue',  '32', '9876543210987', 10, 1, '',  '',  'First batch'],
+        ['Fabtex Textiles',         'INV-2025-205', '2026-08-02', '2026-08-03', 'STYLE003', 'Black', 'XL', '1112223334445', 25, 0, 410, 999, ''],
       ];
       const ws = XLSX.utils.aoa_to_sheet(rows);
       ws['!cols'] = [
         { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 12 },
-        { wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 16 }, { wch: 11 }, { wch: 20 },
+        { wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 16 }, { wch: 11 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 20 },
       ];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Goods Inward');
@@ -508,7 +580,8 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
     const iSupplier = col('SupplierName'), iInvoice = col('InvoiceNo'),
           iInvDate  = col('InvoiceDate'),  iRecDate  = col('ReceivedDate'),
           iBarcode  = col('Barcode'),      iQty      = col('ReceivedQty'),
-          iRemarks  = col('Remarks');
+          iDamage   = col('DamageQty'),    iCost     = col('CostPrice'),
+          iMrp      = col('MRP'),          iRemarks  = col('Remarks');
 
     const barcodeMap = this.getBarcodeMap();
     const groupMap    = new Map<string, ImportGroup>();
@@ -531,7 +604,22 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
 
       const qty = parseInt(String(qtyRaw ?? ''), 10);
       if (qtyRaw === '' || qtyRaw == null || isNaN(qty)) { errors.push(`Row ${rowNum}: ReceivedQty must be a valid number.`); continue; }
-      if (qty <= 0) { errors.push(`Row ${rowNum}: ReceivedQty must be greater than 0.`); continue; }
+      if (qty < 0) { errors.push(`Row ${rowNum}: ReceivedQty cannot be negative.`); continue; }
+
+      // Optional numeric columns — blank = 0 (DamageQty) / Design Master value (CostPrice, MRP).
+      const optNum = (idx: number, label: string, integer: boolean): number | undefined | null => {
+        if (idx < 0) return undefined;
+        const raw = row[idx];
+        if (raw === '' || raw == null) return undefined;
+        const n = integer ? parseInt(String(raw), 10) : parseFloat(String(raw));
+        if (isNaN(n) || n < 0) { errors.push(`Row ${rowNum}: ${label} must be a number of 0 or more.`); return null; }
+        return n;
+      };
+      const damageQty = optNum(iDamage, 'DamageQty', true);
+      const costPrice = optNum(iCost, 'CostPrice', false);
+      const mrp       = optNum(iMrp, 'MRP', false);
+      if (damageQty === null || costPrice === null || mrp === null) continue;
+      if (qty + (damageQty ?? 0) <= 0) { errors.push(`Row ${rowNum}: ReceivedQty (fresh) or DamageQty must be greater than 0.`); continue; }
 
       if (!barcodeMap.has(barcode)) { errors.push(`Row ${rowNum}: Barcode '${barcode}' not found in Design Master.`); continue; }
 
@@ -545,7 +633,7 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
         group = { supplierName, invoiceNo, invoiceDate, receivedDate, remarks, rows: [] };
         groupMap.set(key, group);
       }
-      group.rows.push({ rowNum, barcode, qty });
+      group.rows.push({ rowNum, barcode, qty, damageQty: damageQty ?? 0, costPrice, mrp });
     }
 
     return { groups: Array.from(groupMap.values()), errors, totalDataRows };
@@ -567,12 +655,16 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
           const existing = itemsByBarcode.get(row.barcode);
           if (existing) {
             existing.receivedQty += row.qty;
+            existing.damageQty = grnDamageQty(existing) + row.damageQty;
+            if (row.costPrice !== undefined) existing.costPrice = row.costPrice;
+            if (row.mrp !== undefined) existing.price = row.mrp;
           } else {
             itemsByBarcode.set(row.barcode, {
               designId: found.design.id ?? '', styleNo: found.design.styleNo, color: found.design.color ?? '',
               group: found.design.group ?? '', size: found.size.size, sleeveType: found.size.sleeveType ?? undefined,
-              barcode: row.barcode, fabricType: found.size.fabricType ?? '', receivedQty: row.qty,
-              WSP: found.size.WSP, price: found.size.price,
+              barcode: row.barcode, fabricType: found.size.fabricType ?? '', receivedQty: row.qty, damageQty: row.damageQty,
+              WSP: found.size.WSP, price: row.mrp ?? found.size.price,
+              costPrice: row.costPrice ?? (Number(found.size.costPrice) || 0),
             });
           }
         }
@@ -583,7 +675,7 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
           invoiceNo:    group.invoiceNo,
           invoiceDate:  group.invoiceDate,
           receivedDate: group.receivedDate || new Date().toISOString().split('T')[0],
-          items:        Array.from(itemsByBarcode.values()),
+          items:        Array.from(itemsByBarcode.values()).sort(compareGrnItems),
           status:       'Pending',
           remarks:      group.remarks,
         };
@@ -622,12 +714,21 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
     return 'bg-gray-100 text-gray-600';
   }
 
+  /** Fresh (sellable) pcs. */
   getGrnTotalReceived(grn: GoodsInward): number {
-    return grn.items.reduce((s, i) => s + (Number(i.receivedQty) || 0), 0);
+    return (grn.items ?? []).reduce((s, i) => s + grnFreshQty(i), 0);
+  }
+
+  getGrnTotalDamage(grn: GoodsInward): number {
+    return (grn.items ?? []).reduce((s, i) => s + grnDamageQty(i), 0);
   }
 
   getGrnTotalValue(grn: GoodsInward): number {
-    return grn.items.reduce((s, i) => s + ((Number(i.receivedQty) || 0) * (Number(i.WSP) || 0)), 0);
+    return (grn.items ?? []).reduce((s, i) => s + grnFreshQty(i) * (Number(i.WSP) || 0), 0);
+  }
+
+  getGrnTotalCostValue(grn: GoodsInward): number {
+    return (grn.items ?? []).reduce((s, i) => s + grnTotalQty(i) * (Number(i.costPrice) || 0), 0);
   }
 
   formatDate(raw: any): string {
@@ -648,60 +749,81 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
     });
   }
 
-  getPreviewRows(grn: GoodsInward): Array<{
-    label: string; subLabel: string; items: GoodsInwardItem[];
-    total: number; WSP: number; MRP: number; value: number;
-  }> {
+  /** One row per Style + Colour + Sleeve, ascending (Style No, Colour, Sleeve); sizes are columns in size-chart order. */
+  getPreviewRows(grn: GoodsInward): PreviewRow[] {
     const map = new Map<string, GoodsInwardItem[]>();
-    for (const item of grn.items) {
+    for (const item of [...(grn.items ?? [])].sort(compareGrnItems)) {
       const key = `${item.styleNo}||${item.color}||${item.sleeveType ?? ''}`;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(item);
     }
     return [...map.entries()].map(([key, items]) => {
       const [styleNo, color, sleeve] = key.split('||');
-      const total = items.reduce((s, i) => s + (Number(i.receivedQty) || 0), 0);
-      const wsp   = items[0]?.WSP   ?? 0;
-      const mrp   = items[0]?.price ?? 0;
-      return { label: styleNo, subLabel: [color, sleeve].filter(Boolean).join(' · '), items, total, WSP: wsp, MRP: mrp, value: total * wsp };
+      const fresh  = items.reduce((s, i) => s + grnFreshQty(i), 0);
+      const damage = items.reduce((s, i) => s + grnDamageQty(i), 0);
+      return {
+        label: styleNo, subLabel: [color, sleeve].filter(Boolean).join(' · '), items,
+        fresh, damage, total: fresh + damage,
+        WSP: Number(items[0]?.WSP) || 0, MRP: Number(items[0]?.price) || 0, costPrice: Number(items[0]?.costPrice) || 0,
+        value:     items.reduce((s, i) => s + grnFreshQty(i) * (Number(i.WSP) || 0), 0),
+        costValue: items.reduce((s, i) => s + grnTotalQty(i) * (Number(i.costPrice) || 0), 0),
+      };
     });
   }
 
+  /** Fresh pcs of one size in a preview row. */
   getQtyForSize(row: { items: GoodsInwardItem[] }, size: string): number {
-    return row.items.filter(i => i.size === size).reduce((s, i) => s + (Number(i.receivedQty) || 0), 0);
+    return row.items.filter(i => i.size === size).reduce((s, i) => s + grnFreshQty(i), 0);
+  }
+
+  getDamageForSize(row: { items: GoodsInwardItem[] }, size: string): number {
+    return row.items.filter(i => i.size === size).reduce((s, i) => s + grnDamageQty(i), 0);
+  }
+
+  /** Lines of a row whose prices differ per size — the row shows the first size's price, so flag it. */
+  rowHasMixedPrices(row: PreviewRow): boolean {
+    const first = row.items[0];
+    return row.items.some(i => Number(i.costPrice) !== Number(first.costPrice) || Number(i.price) !== Number(first.price) || Number(i.WSP) !== Number(first.WSP));
   }
 
   downloadGrnPdf(grn: GoodsInward) {
+    const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
     const sizes      = this.getPreviewSizes(grn);
     const rows       = this.getPreviewRows(grn);
-    const totalQty   = rows.reduce((s, r) => s + r.total, 0);
+    const totalFresh = rows.reduce((s, r) => s + r.fresh, 0);
+    const totalDmg   = rows.reduce((s, r) => s + r.damage, 0);
     const totalValue = rows.reduce((s, r) => s + r.value, 0);
+    const totalCost  = rows.reduce((s, r) => s + r.costValue, 0);
 
     const th = (t: string, center = false) =>
-      `<th style="padding:7px 10px;border:1px solid #ccc;text-align:${center?'center':'left'};background:#1e293b;color:#fff">${t}</th>`;
-    const td = (t: string, center = false, bold = false) =>
-      `<td style="padding:6px 10px;border:1px solid #ddd;text-align:${center?'center':'left'};${bold?'font-weight:600':''}">${t}</td>`;
+      `<th style="padding:6px 8px;border:1px solid #ccc;text-align:${center?'center':'left'};background:#1e293b;color:#fff">${t}</th>`;
+    const td = (t: string, align: 'left' | 'center' | 'right' = 'left', bold = false) =>
+      `<td style="padding:5px 8px;border:1px solid #ddd;text-align:${align};${bold?'font-weight:600':''}">${t}</td>`;
 
-    const sizeHeaders = sizes.map(s => th(s, true)).join('');
+    const sizeHeaders = sizes.map(s => th(esc(s), true)).join('');
     const bodyRows    = rows.map((row, i) => {
       const sizeCells = sizes.map(s => {
-        const q = this.getQtyForSize(row, s);
-        return td(q > 0 ? String(q) : '-', true);
+        const q = this.getQtyForSize(row, s), d = this.getDamageForSize(row, s);
+        const cell = (q > 0 ? String(q) : (d > 0 ? '0' : '-')) + (d > 0 ? `<br><small style="color:#dc2626">D ${d}</small>` : '');
+        return td(cell, 'center');
       }).join('');
       return `<tr style="background:${i%2===0?'#fff':'#f8fafc'}">
-        ${td(String(i+1), true)}
-        <td style="padding:6px 10px;border:1px solid #ddd"><strong>${row.label}</strong>${row.subLabel?`<br><small style="color:#64748b">${row.subLabel}</small>`:''}</td>
+        ${td(String(i+1), 'center')}
+        <td style="padding:5px 8px;border:1px solid #ddd"><strong>${esc(row.label)}</strong>${row.subLabel?`<br><small style="color:#64748b">${esc(row.subLabel)}</small>`:''}</td>
         ${sizeCells}
-        ${td(String(row.total), true, true)}
-        ${td(row.WSP.toFixed(2), false)}
-        ${td(row.MRP.toFixed(2), false)}
-        ${td('₹'+row.value.toFixed(2), false, true)}
+        ${td(String(row.fresh), 'center', true)}
+        ${td(row.damage > 0 ? String(row.damage) : '-', 'center')}
+        ${td(row.costPrice > 0 ? row.costPrice.toFixed(2) : '-', 'right')}
+        ${td(row.WSP.toFixed(2), 'right')}
+        ${td(row.MRP.toFixed(2), 'right')}
+        ${td(row.costValue > 0 ? row.costValue.toFixed(2) : '-', 'right')}
+        ${td(row.value.toFixed(2), 'right', true)}
       </tr>`;
     }).join('');
 
-    const html = `<!DOCTYPE html><html><head><title>${grn.grnNo}</title>
+    const html = `<!DOCTYPE html><html><head><title>${esc(grn.grnNo)}</title>
     <style>
-      body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#1e293b}
+      body{font-family:Arial,sans-serif;font-size:11px;margin:20px;color:#1e293b}
       h2{margin:0;font-size:20px} p{margin:3px 0;color:#64748b;font-size:11px}
       table{border-collapse:collapse;width:100%;margin-top:16px}
       .info{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
@@ -711,31 +833,35 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
       .badge{display:inline-block;padding:3px 12px;border-radius:20px;font-size:11px;font-weight:700}
       .pending{background:#fef3c7;color:#92400e} .approved{background:#d1fae5;color:#065f46}
       tfoot td{background:#f1f5f9;font-weight:700}
-      @media print{body{margin:10px}}
+      @media print{body{margin:8px}}
     </style></head><body>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1e293b;padding-bottom:12px">
-      <div><h2>${grn.grnNo}</h2><p>Goods Inward Report · Generated ${new Date().toLocaleString('en-IN')}</p></div>
-      <span class="badge ${grn.status.toLowerCase()}">${grn.status}</span>
+      <div><h2>${esc(grn.grnNo)}</h2><p>Goods Inward Report · Generated ${new Date().toLocaleString('en-IN')}</p></div>
+      <span class="badge ${esc(grn.status.toLowerCase())}">${esc(grn.status)}</span>
     </div>
     <div class="info">
-      <div class="box"><div class="lbl">Supplier</div><div class="val">${grn.supplierName}</div></div>
-      <div class="box"><div class="lbl">Invoice No</div><div class="val">${grn.invoiceNo}</div></div>
-      <div class="box"><div class="lbl">Invoice Date</div><div class="val">${grn.invoiceDate||'–'}</div></div>
-      <div class="box"><div class="lbl">Received Date</div><div class="val">${grn.receivedDate}</div></div>
+      <div class="box"><div class="lbl">Supplier</div><div class="val">${esc(grn.supplierName)}</div></div>
+      <div class="box"><div class="lbl">Invoice No</div><div class="val">${esc(grn.invoiceNo)}</div></div>
+      <div class="box"><div class="lbl">Invoice Date</div><div class="val">${esc(grn.invoiceDate||'–')}</div></div>
+      <div class="box"><div class="lbl">Received Date</div><div class="val">${esc(grn.receivedDate)}</div></div>
     </div>
+    <p>Size columns show <b>fresh</b> pcs; <span style="color:#dc2626">D n</span> = damage pcs of that size (not added to sellable stock).</p>
     <table>
       <thead><tr>
-        ${th('#',true)}${th('Product')}${sizeHeaders}${th('Qty',true)}${th('Rate(Rs)')}${th('MRP(Rs)')}${th('Total(Rs)')}
+        ${th('#',true)}${th('Product')}${sizeHeaders}${th('Fresh',true)}${th('Damage',true)}${th('Cost(Rs)')}${th('Rate(Rs)')}${th('MRP(Rs)')}${th('Cost Value(Rs)')}${th('Total(Rs)')}
       </tr></thead>
       <tbody>${bodyRows}</tbody>
       <tfoot><tr>
-        <td colspan="${2+sizes.length}" style="padding:8px 10px;border:1px solid #ddd;text-align:right">Total</td>
-        <td style="padding:8px 10px;border:1px solid #ddd;text-align:center;font-weight:700">${totalQty}</td>
-        <td style="border:1px solid #ddd" colspan="2"></td>
-        <td style="padding:8px 10px;border:1px solid #ddd;text-align:left;font-weight:700">₹${totalValue.toFixed(2)}</td>
+        <td colspan="${2+sizes.length}" style="padding:7px 8px;border:1px solid #ddd;text-align:right">Total</td>
+        <td style="padding:7px 8px;border:1px solid #ddd;text-align:center">${totalFresh}</td>
+        <td style="padding:7px 8px;border:1px solid #ddd;text-align:center">${totalDmg}</td>
+        <td style="border:1px solid #ddd" colspan="3"></td>
+        <td style="padding:7px 8px;border:1px solid #ddd;text-align:right">₹${totalCost.toFixed(2)}</td>
+        <td style="padding:7px 8px;border:1px solid #ddd;text-align:right">₹${totalValue.toFixed(2)}</td>
       </tr></tfoot>
     </table>
-    ${grn.remarks ? `<div style="margin-top:14px;padding:8px 12px;background:#fefce8;border:1px solid #fde68a;border-radius:6px"><strong>Remarks:</strong> ${grn.remarks}</div>` : ''}
+    <p style="margin-top:6px">Total(Rs) = fresh pcs × Rate (WSP). Cost Value = (fresh + damage) pcs × Cost.</p>
+    ${grn.remarks ? `<div style="margin-top:14px;padding:8px 12px;background:#fefce8;border:1px solid #fde68a;border-radius:6px"><strong>Remarks:</strong> ${esc(grn.remarks)}</div>` : ''}
     </body></html>`;
 
     const win = window.open('', '_blank', 'width=1100,height=750');
@@ -948,8 +1074,8 @@ export class GoodsInwardComponent implements OnInit, OnDestroy {
               ...grn, items: [...grn.items, {
                 designId: design.id ?? '', styleNo: design.styleNo, color: design.color ?? '',
                 group: design.group ?? '', size: sizeObj.size, sleeveType: sizeObj.sleeveType ?? undefined,
-                barcode, fabricType: sizeObj.fabricType ?? '', receivedQty: qty,
-                WSP: sizeObj.WSP, price: sizeObj.price
+                barcode, fabricType: sizeObj.fabricType ?? '', receivedQty: qty, damageQty: 0,
+                WSP: sizeObj.WSP, price: sizeObj.price, costPrice: Number(sizeObj.costPrice) || 0
               }]
             }));
             existingBarcodes.add(barcode);

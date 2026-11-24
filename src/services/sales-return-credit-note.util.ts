@@ -1,8 +1,10 @@
 // One valuation of a Sales Return as a GST credit note, shared by the Sales
 // Return PDF and the Credit Note e-Invoice (Doc type CRN) so both always show
 // the same figures as the return itself: every line keeps the taxable value
-// and GST the return stored for it (sales-return.engine.ts lineAmounts, at its
-// own invoice's discount and rate) — only the CGST/SGST vs IGST split and the
+// and GST the return stored for it (sales-return.engine.ts lineAmounts, at the
+// line's own WSP and discount % — the invoice / Client Master values unless the
+// user changed them for this return — and its invoice's GST rate), so UnitPrice
+// is line.price and Discount is qty × price − taxableValue. Only the CGST/SGST vs IGST split and the
 // HSN code are added here, both taken from the original invoice — or, for a
 // Customer-Based Scanned Return (no invoice), from the line's own taxRate /
 // hsnSac and the return's isInterState, all fixed when it was entered.

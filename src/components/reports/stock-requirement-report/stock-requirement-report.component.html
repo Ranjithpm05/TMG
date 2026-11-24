@@ -152,6 +152,9 @@
             <p class="text-xs font-medium text-blue-600 uppercase tracking-wide">Stock Value</p>
             <p class="mt-1 text-2xl font-semibold text-blue-900">{{ t.stockValue | number: '1.2-2' }}</p>
             <p class="text-xs text-blue-700">current stock × cost price</p>
+            @if (missingCostCount() > 0) {
+              <p class="mt-1 text-xs font-semibold text-red-600" title="Set Cost Price in Design Master (form or Update Prices Excel) or on the Goods Inward line">{{ missingCostCount() }} item(s) in stock have no cost price (valued at 0)</p>
+            }
           </div>
           <div class="rounded-lg border border-violet-200 bg-violet-50 px-4 py-3">
             <p class="text-xs font-medium text-violet-600 uppercase tracking-wide">Pending SO Value</p>

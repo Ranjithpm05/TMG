@@ -7,8 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SalesReturnError, billLineKey, billedLines, buildBillRows, cancelReturn, makeCustomerLine, makeLine, paths, postReturn,
-  returnNetAmount, rowRef, saveDraft, scanLineKey, summarizeLines, validateDraft,
+  SalesReturnError, billLineKey, billedLines, buildBillRows, cancelReturn, isPriceEdited, makeCustomerLine, makeLine, paths, postReturn,
+  resolvePricing, returnNetAmount, rowRef, saveDraft, scanLineKey, summarizeLines, validateDraft,
 } from '../../src/services/sales-return.engine.ts';
 
 const INC = Symbol('inc');
@@ -361,7 +361,8 @@ test('validateDraft (customer): no invoice lines, GST rate range, ₹0 price, du
   assert.match(validateDraft(input([invLine], 'customer')).join(' | '), /cannot hold invoice lines/);
   assert.match(validateDraft(input([ok[0]], 'multiple')).join(' | '), /no invoice/);
   assert.match(validateDraft({ ...input(ok, 'customer'), taxRate: 40 }).join(' | '), /GST rate/);
-  assert.match(validateDraft(input([makeCustomerLine(scanS1M, { ...custPricing, price: 0 }, 'Fresh', 1, '')], 'customer')).join(' | '), /MRP is ₹0/);
+  assert.match(validateDraft(input([makeCustomerLine({ ...scanS1M, mrp: 0 }, { ...custPricing, price: 0 }, 'Fresh', 1, '')], 'customer')).join(' | '), /MRP is ₹0/);
+  assert.match(validateDraft(input([makeCustomerLine(scanS1M, custPricing, 'Fresh', 1, '', undefined, { price: 0 })], 'customer')).join(' | '), /WSP above ₹0/);
   assert.match(validateDraft(input([ok[0], ok[0]], 'customer')).join(' | '), /entered twice as Fresh/);
 });
 
@@ -389,4 +390,75 @@ test('post (customer) is refused when the scanned item has no inventory record l
   await draft(s, 'c2', [makeCustomerLine({ ...scanS1M, inventoryId: 'gone' }, custPricing, 'Fresh', 1, '')], 'customer');
   await assert.rejects(postReturn(s, 'c2', 'ravi'), (e) => e instanceof SalesReturnError && /no longer exists/.test(e.message));
   assert.equal(s.read(paths.salesReturn('c2')).status, 'Draft');
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Editable WSP / discount per line (customer request: modify WSP & discount against a return)
+// ═════════════════════════════════════════════════════════════════════════════
+test('resolvePricing: absent / null / NaN keeps the default, a typed value replaces it (0 included)', () => {
+  assert.deepEqual(resolvePricing({ price: 600, discountPct: 10 }), { price: 600, discountPct: 10, basePrice: 600, baseDiscountPct: 10 });
+  assert.deepEqual(resolvePricing({ price: 600, discountPct: 10 }, { price: null, discountPct: Number.NaN }),
+    { price: 600, discountPct: 10, basePrice: 600, baseDiscountPct: 10 });
+  assert.deepEqual(resolvePricing({ price: 600, discountPct: 10 }, { price: 555.556, discountPct: 0 }),
+    { price: 555.56, discountPct: 0, basePrice: 600, baseDiscountPct: 10 });
+});
+
+test('makeLine: default WSP/discount come from the bill and are stored with their defaults', () => {
+  const l = makeLine(row(rowsOf(invA), 'S1', 'M'), invA, 'Fresh', 2, '');
+  assert.deepEqual([l.price, l.discountPct, l.basePrice, l.baseDiscountPct], [600, 10, 600, 10]);
+  assert.equal(isPriceEdited(l), false);
+});
+
+test('makeLine: edited WSP and discount drive taxable value, GST and totals; GST rate stays the invoice\'s', () => {
+  const m = row(rowsOf(invA), 'S1', 'M');
+  const l = makeLine(m, invA, 'Fresh', 2, '', undefined, { price: 500, discountPct: 20 });
+  // 2 × 500 = 1000, −20% = 800, +5% GST = 40
+  assert.deepEqual([l.price, l.discountPct, l.basePrice, l.baseDiscountPct], [500, 20, 600, 10]);
+  assert.deepEqual([l.taxableValue, l.taxAmount, l.totalAmount], [800, 40, 840]);
+  assert.equal(isPriceEdited(l), true);
+  assert.equal(isPriceEdited(makeLine(m, invA, 'Fresh', 2, '', undefined, { discountPct: 0 })), true);
+  // Only the price changed: invoice discount (10%) still applies.
+  const p = makeLine(m, invA, 'Fresh', 1, '', undefined, { price: 700 });
+  assert.deepEqual([p.discountPct, p.taxableValue], [10, 630]);
+  const t = summarizeLines([l, p]);
+  assert.deepEqual([t.taxableValue, t.taxAmount, t.totalAmount, t.netAmount], [1430, 71.5, 1501.5, 1502]);
+});
+
+test('makeCustomerLine: edited WSP / discount replace the Client Master pricing, GST stays as entered', () => {
+  const l = makeCustomerLine(scanS1M, custPricing, 'Fresh', 3, '', undefined, { price: 600, discountPct: 5 });
+  // 3 × 600 = 1800, −5% = 1710, +5% = 85.50
+  assert.deepEqual([l.price, l.discountPct, l.basePrice, l.baseDiscountPct, l.taxRate], [600, 5, 640, 10, 5]);
+  assert.deepEqual([l.taxableValue, l.taxAmount, l.totalAmount], [1710, 85.5, 1795.5]);
+});
+
+test('validateDraft: WSP must be ≥ 0 (above 0 when the default was), discount 0–100%, value must match WSP/discount', () => {
+  const m = row(rowsOf(invA), 'S1', 'M');
+  const bad = (override) => validateDraft(input([makeLine(m, invA, 'Fresh', 1, '', undefined, override)])).join(' | ');
+  assert.equal(bad({ price: 450, discountPct: 0 }), '');
+  assert.equal(bad({ discountPct: 100 }), '');
+  assert.match(bad({ price: -1 }), /WSP must be ₹0 or more/);
+  assert.match(bad({ price: 0 }), /WSP above ₹0/);
+  assert.match(bad({ discountPct: -5 }), /discount must be between 0 and 100%/);
+  assert.match(bad({ discountPct: 120 }), /discount must be between 0 and 100%/);
+  // Tampered / stale amounts are refused instead of being saved as the credit value.
+  const tampered = { ...makeLine(m, invA, 'Fresh', 1, '', undefined, { price: 500 }), taxableValue: 540 };
+  assert.match(validateDraft(input([tampered])).join(), /does not match its WSP and discount/);
+  // A line saved before per-line discounts existed (no discountPct) is still valid.
+  const legacy = makeLine(m, invA, 'Fresh', 1, '');
+  delete legacy.discountPct; delete legacy.basePrice; delete legacy.baseDiscountPct;
+  assert.deepEqual(validateDraft(input([legacy])), []);
+});
+
+test('saveDraft persists the edited WSP/discount and their defaults; post keeps them and the totals', async () => {
+  const s = seed();
+  const m = row(rowsOf(invA), 'S1', 'M');
+  const lines = [makeLine(m, invA, 'Fresh', 2, '', undefined, { price: 500, discountPct: 20 }), makeLine(m, invA, 'Damage', 1, '')];
+  await draft(s, 'E1', lines);
+  const saved = s.read(paths.salesReturn('E1'));
+  assert.deepEqual(saved.lines.map((l) => [l.price, l.discountPct, l.basePrice, l.baseDiscountPct, l.taxableValue]),
+    [[500, 20, 600, 10, 800], [600, 10, 600, 10, 540]]);
+  assert.deepEqual([saved.totals.taxableValue, saved.totals.taxAmount, saved.totals.netAmount], [1340, 67, 1407]);
+  await assert.rejects(draft(s, 'E2', [{ ...lines[0], discountPct: 150 }]), (e) => e.code === 'invalid' && /discount/.test(e.message));
+  assert.equal(await postReturn(s, 'E1', 'ravi'), 'posted');
+  assert.equal(s.read(paths.salesReturn('E1')).lines[0].price, 500);
 });

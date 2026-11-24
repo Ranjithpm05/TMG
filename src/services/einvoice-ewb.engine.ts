@@ -199,3 +199,76 @@ export async function retryAsync<R>(fn: () => Promise<R>, attempts = 3, delayMs 
   }
   throw lastErr;
 }
+
+// ─── LR Entry → Invoice denormalization ─────────────────────────────────────
+// An invoice mapped to an LR Entry carries a copy of the LR's details so the
+// list/view/print never need an extra lookup. The LR is the source of truth:
+// LR No./LR Date always follow it; Vehicle No. follows it when the LR has one
+// (an LR without a vehicle keeps whatever Transport Details set); Shipment
+// Date is the LR Date (the day the goods were handed to the transporter).
+export interface LrDenormSource {
+  lrNo?: string;
+  lrDate?: any;
+  vehicleNo?: string;
+}
+
+export interface LrDenormTarget {
+  lrNo?: string;
+  lrDate?: any;
+  vehicleNo?: string;
+  shipmentDate?: any;
+}
+
+/** Epoch ms of a Firestore Timestamp / {seconds} / Date / ISO string, or NaN. */
+export function anyDateToMs(raw: any): number {
+  if (raw === null || raw === undefined || raw === '') return NaN;
+  if (typeof raw?.toMillis === 'function') return raw.toMillis();
+  if (typeof raw?.toDate === 'function') return raw.toDate().getTime();
+  if (typeof raw?.seconds === 'number') return raw.seconds * 1000 + Math.floor((raw.nanoseconds || 0) / 1e6);
+  const ms = new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+function sameInstant(a: any, b: any): boolean {
+  const am = anyDateToMs(a);
+  const bm = anyDateToMs(b);
+  if (!Number.isFinite(am) && !Number.isFinite(bm)) return true;
+  return am === bm;
+}
+
+/** The invoice fields that must change to match `lr` — empty when already in sync. */
+export function lrInvoicePatch(lr: LrDenormSource, invoice: LrDenormTarget): LrDenormTarget {
+  const patch: LrDenormTarget = {};
+  const lrNo = (lr.lrNo || '').trim();
+  if (lrNo && (invoice.lrNo || '') !== lrNo) patch.lrNo = lrNo;
+  const hasLrDate = Number.isFinite(anyDateToMs(lr.lrDate));
+  if (hasLrDate && !sameInstant(lr.lrDate, invoice.lrDate)) patch.lrDate = lr.lrDate;
+  if (hasLrDate && !sameInstant(lr.lrDate, invoice.shipmentDate)) patch.shipmentDate = lr.lrDate;
+  const vehicleNo = (lr.vehicleNo || '').trim().toUpperCase();
+  if (vehicleNo && (invoice.vehicleNo || '').trim().toUpperCase() !== vehicleNo) patch.vehicleNo = vehicleNo;
+  return patch;
+}
+
+// ─── Print ordering ─────────────────────────────────────────────────────────
+const naturalCompare = (a: string, b: string): number =>
+  (a || '').localeCompare(b || '', undefined, { numeric: true, sensitivity: 'base' });
+
+/** Invoice No. natural ascending (TMG/25-26/9 before TMG/25-26/10). */
+export function compareInvoiceNoAsc(a: { invoiceNo?: string }, b: { invoiceNo?: string }): number {
+  return naturalCompare(a.invoiceNo || '', b.invoiceNo || '');
+}
+
+/**
+ * Print order for invoice lines: Design/Style No. ascending (natural, so
+ * 2 < 10), then Sleeve, then the description. InvoiceItem has no size —
+ * lines are design-level. Use with a stable sort so lines that tie keep
+ * their stored (DC) order.
+ */
+export function compareInvoiceItemsForPrint(
+  a: { styleNo?: string; sleeveType?: string; description?: string },
+  b: { styleNo?: string; sleeveType?: string; description?: string },
+): number {
+  return naturalCompare(a.styleNo || '', b.styleNo || '')
+    || naturalCompare(a.sleeveType || '', b.sleeveType || '')
+    || naturalCompare(a.description || '', b.description || '');
+}

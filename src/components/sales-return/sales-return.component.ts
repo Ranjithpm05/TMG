@@ -20,19 +20,25 @@ import { resolveGstPlaceOfSupply } from '../../services/gst-state.util';
 import { priceAfterMargin } from '../../services/pricing.util';
 import { LoadingService } from '../../services/loading.service';
 import {
-  BillRow, ReturnDraftInput, ScannedItem, invoiceNotReturnableReason, lineLabel, makeCustomerLine, makeLine, returnNetAmount, rowRef,
-  summarizeLines, validateDraft,
+  BillRow, PriceOverride, ReturnDraftInput, ScannedItem, invoiceNotReturnableReason, isPriceEdited, lineLabel, makeCustomerLine, makeLine,
+  returnNetAmount, rowRef, summarizeLines, validateDraft,
 } from '../../services/sales-return.engine';
 
 type Tab = 'entry' | 'returns' | 'damage';
-type Entry = { fresh: number; damage: number; location: string; remarks: string };
+/**
+ * Qty entered for one bill line / scanned item. `price` (WSP) and `discountPct`
+ * are the values the user typed to replace the invoice / Client Master default
+ * for this return — null keeps the default.
+ */
+type Entry = { fresh: number; damage: number; location: string; remarks: string; price: number | null; discountPct: number | null };
 type ScanFeedback = { kind: 'idle' | 'ok' | 'error'; message: string };
 /** One scanned item code of a Customer-Based Scanned Return, with its Fresh / Damage qty. */
 type ScanEntry = Entry & { item: ScannedItem };
 type CustomerGst = { isInterState: boolean; error: string | null };
 
 const MAX_INVOICES_LISTED = 100;
-const EMPTY_ENTRY: Entry = { fresh: 0, damage: 0, location: '', remarks: '' };
+const EMPTY_ENTRY: Entry = { fresh: 0, damage: 0, location: '', remarks: '', price: null, discountPct: null };
+const overrideOf = (e: Entry): PriceOverride => ({ price: e.price, discountPct: e.discountPct });
 /** Same default the Generate Invoice dialog offers for Tax Rate %. */
 const DEFAULT_TAX_RATE = 5;
 const IDLE_FEEDBACK: ScanFeedback = { kind: 'idle', message: 'Scan or type an item code to add one piece.' };
@@ -92,6 +98,8 @@ export class SalesReturnComponent implements OnInit {
   errors = signal<string[]>([]);
   scanValue = signal('');
   feedback = signal<ScanFeedback>(IDLE_FEEDBACK);
+  /** Discount % typed in "Apply discount to all lines" (null = empty box). */
+  bulkDiscount = signal<number | null>(null);
 
   // ── Customer-Based Scanned Return (mode 'customer') ───────────────────────
   readonly isCustomerMode = computed(() => this.mode() === 'customer');
@@ -146,8 +154,8 @@ export class SalesReturnComponent implements OnInit {
         const pricing = this.pricingFor(e.item);
         const location = e.location.trim() || defaultLoc;
         return [
-          ...(e.fresh > 0 ? [makeCustomerLine(e.item, pricing, 'Fresh', e.fresh, location, e.remarks)] : []),
-          ...(e.damage > 0 ? [makeCustomerLine(e.item, pricing, 'Damage', e.damage, location, e.remarks)] : []),
+          ...(e.fresh > 0 ? [makeCustomerLine(e.item, pricing, 'Fresh', e.fresh, location, e.remarks, overrideOf(e))] : []),
+          ...(e.damage > 0 ? [makeCustomerLine(e.item, pricing, 'Damage', e.damage, location, e.remarks, overrideOf(e))] : []),
         ];
       });
     }
@@ -160,13 +168,16 @@ export class SalesReturnComponent implements OnInit {
       if (!e) continue;
       const rates = invoices.get(row.invoiceId)!;
       const location = e.location.trim() || defaultLoc;
-      if (e.fresh > 0) lines.push(makeLine(row, rates, 'Fresh', e.fresh, location, e.remarks));
-      if (e.damage > 0) lines.push(makeLine(row, rates, 'Damage', e.damage, location, e.remarks));
+      if (e.fresh > 0) lines.push(makeLine(row, rates, 'Fresh', e.fresh, location, e.remarks, overrideOf(e)));
+      if (e.damage > 0) lines.push(makeLine(row, rates, 'Damage', e.damage, location, e.remarks, overrideOf(e)));
     }
     return lines;
   });
 
   readonly totals = computed(() => summarizeLines(this.lines()));
+  /** Lines whose WSP / discount differ from the invoice / Client Master default. */
+  readonly editedLineCount = computed(() => this.lines().filter((l) => isPriceEdited(l)).length);
+  readonly isPriceEdited = isPriceEdited;
 
   // ── Returns list ──────────────────────────────────────────────────────────
   returnsLoading = signal(true);
@@ -444,6 +455,106 @@ export class SalesReturnComponent implements OnInit {
     this.patchEntry(row, { [field]: value ?? '' });
   }
 
+  // ── WSP / discount (editable per line) ─────────────────────────────────────
+  /** Invoice discount % a bill row is valued at unless changed. */
+  defaultDiscount(row: BillRow): number {
+    return Number(this.invoiceById().get(row.invoiceId)?.discountPct) || 0;
+  }
+
+  /** WSP a bill row is currently valued at (typed, else billed). */
+  rowPrice(row: BillRow): number {
+    return this.entry(row).price ?? row.price;
+  }
+
+  rowDiscount(row: BillRow): number {
+    return this.entry(row).discountPct ?? this.defaultDiscount(row);
+  }
+
+  rowEdited(row: BillRow): boolean {
+    const e = this.entry(row);
+    return (e.price !== null && e.price !== row.price) || (e.discountPct !== null && e.discountPct !== this.defaultDiscount(row));
+  }
+
+  /** Value (incl. GST) of the pieces entered on this bill row, at its current WSP / discount. */
+  rowValue(row: BillRow): number {
+    return this.lines().filter((l) => l.invoiceId === row.invoiceId && l.lineKey === row.lineKey).reduce((s, l) => s + l.totalAmount, 0);
+  }
+
+  setRate(row: BillRow, field: 'price' | 'discountPct', value: unknown): void {
+    this.patchEntry(row, { [field]: this.parseRate(value) });
+  }
+
+  resetRate(row: BillRow): void {
+    this.patchEntry(row, { price: null, discountPct: null });
+  }
+
+  scanPrice(e: ScanEntry): number {
+    return e.price ?? this.pricingFor(e.item).price;
+  }
+
+  scanDiscount(e: ScanEntry): number {
+    return e.discountPct ?? this.pricingFor(e.item).discountPct;
+  }
+
+  scanEdited(e: ScanEntry): boolean {
+    const d = this.pricingFor(e.item);
+    return (e.price !== null && e.price !== d.price) || (e.discountPct !== null && e.discountPct !== d.discountPct);
+  }
+
+  setScanRate(entry: ScanEntry, field: 'price' | 'discountPct', value: unknown): void {
+    const n = this.parseRate(value);
+    this.scanned.update((all) => all.map((e) => (e === entry ? { ...e, [field]: n } : e)));
+    this.errors.set([]);
+  }
+
+  resetScanRate(entry: ScanEntry): void {
+    this.scanned.update((all) => all.map((e) => (e === entry ? { ...e, price: null, discountPct: null } : e)));
+    this.errors.set([]);
+  }
+
+  /** Red border for a WSP below 0 or a discount outside 0–100% (validation blocks saving them). */
+  invalidPrice(value: number): boolean {
+    return !(value >= 0);
+  }
+
+  invalidDiscount(value: number): boolean {
+    return !(value >= 0 && value <= 100);
+  }
+
+  /** Empty box → back to the default; anything else is kept as typed (to 2 decimals) and validated on save. */
+  private parseRate(value: unknown): number | null {
+    if (value === null || value === undefined || String(value).trim() === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  }
+
+  canApplyDiscount(): boolean {
+    const disc = this.parseRate(this.bulkDiscount());
+    return disc !== null && !this.invalidDiscount(disc);
+  }
+
+  /** Document-level discount: sets the same discount % on every line of this return. */
+  applyDiscountToAll(): void {
+    if (!this.canApplyDiscount()) return;
+    const disc = this.parseRate(this.bulkDiscount())!;
+    if (this.isCustomerMode()) {
+      this.scanned.update((all) => all.map((e) => ({ ...e, discountPct: disc })));
+    } else {
+      // Every bill line with a qty entered — rows without qty are not part of the return.
+      this.entries.update((all) => Object.fromEntries(Object.entries(all).map(([ref, e]) =>
+        [ref, e.fresh + e.damage > 0 ? { ...e, discountPct: disc } : e])));
+    }
+    this.errors.set([]);
+  }
+
+  /** Puts every line back on its invoice / Client Master WSP and discount. */
+  resetAllRates(): void {
+    if (this.isCustomerMode()) this.scanned.update((all) => all.map((e) => ({ ...e, price: null, discountPct: null })));
+    else this.entries.update((all) => Object.fromEntries(Object.entries(all).map(([ref, e]) => [ref, { ...e, price: null, discountPct: null }])));
+    this.bulkDiscount.set(null);
+    this.errors.set([]);
+  }
+
   /** Adds every remaining piece of the row under the selected inward type (Fresh / Damage). */
   returnAll(row: BillRow): void {
     const left = this.remaining(row);
@@ -615,7 +726,7 @@ export class SalesReturnComponent implements OnInit {
       title: 'Post this sales return?',
       html: `<p><b>${this.escape(input.clientName)}</b> · ${this.lines().length} line(s) from ${new Set(this.lines().map((l) => l.invoiceId)).size} bill(s)</p>` +
         `<p class="mt-2"><b class="text-emerald-700">${t.freshQty} Fresh</b> pcs back into inventory · <b class="text-rose-700">${t.damageQty} Damage</b> pcs to damage stock</p>` +
-        `<p class="mt-1">Return value ₹${returnNetAmount(t).toFixed(2)}</p>` +
+        `<p class="mt-1">Return value ₹${returnNetAmount(t).toFixed(2)}</p>` + this.editedNote() +
         `<p class="mt-3 text-sm text-gray-500">Stock is updated now. A posted return can only be reversed by cancelling it.</p>`,
       showCancelButton: true,
       confirmButtonText: 'Post Return',
@@ -666,7 +777,7 @@ export class SalesReturnComponent implements OnInit {
       title: 'Complete this sales return?',
       html: `<p><b>${this.escape(input.clientName)}</b> · ${this.scanned().length} item(s), no invoice</p>` +
         `<p class="mt-2"><b class="text-emerald-700">${t.freshQty} Fresh</b> pcs back into inventory · <b class="text-rose-700">${t.damageQty} Damage</b> pcs to damage stock</p>` +
-        `<p class="mt-1">Return value ₹${returnNetAmount(t).toFixed(2)} (${input.isInterState ? 'IGST' : 'CGST+SGST'} ${input.taxRate}%)</p>` +
+        `<p class="mt-1">Return value ₹${returnNetAmount(t).toFixed(2)} (${input.isInterState ? 'IGST' : 'CGST+SGST'} ${input.taxRate}%)</p>` + this.editedNote() +
         `<p class="mt-3 text-sm text-gray-500">Stock is updated now${b2b
           ? ', then the Credit Note e-Invoice is generated on the GST portal'
           : '. No e-Invoice — the customer has no valid GSTIN (B2C)'}.</p>`,
@@ -729,6 +840,11 @@ export class SalesReturnComponent implements OnInit {
     }
   }
 
+  private editedNote(): string {
+    const n = this.editedLineCount();
+    return n ? `<p class="mt-1 text-sm font-semibold text-amber-700">${n} line(s) at a modified WSP / discount.</p>` : '';
+  }
+
   async discardEntry(): Promise<void> {
     if ((this.lines().length || this.selectedInvoiceIds().length) && !(await this.confirmDiscard('Unsaved changes in this entry are discarded.'))) return;
     this.resetForm();
@@ -750,6 +866,7 @@ export class SalesReturnComponent implements OnInit {
     this.entries.set({});
     this.scanned.set([]);
     this.lastScanned.set('');
+    this.bulkDiscount.set(null);
     this.taxRate.set(DEFAULT_TAX_RATE);
     this.customerGst.set(null);
     this.errors.set([]);
@@ -800,6 +917,7 @@ export class SalesReturnComponent implements OnInit {
           },
         };
         if (l.condition === 'Damage') e.damage += l.qty; else e.fresh += l.qty;
+        this.restoreRate(e, l);
         byCode.set(code, e);
       }
       this.scanned.set([...byCode.values()]);
@@ -812,9 +930,20 @@ export class SalesReturnComponent implements OnInit {
       const ref = rowRef(l.invoiceId, l.lineKey);
       const e = entries[ref] ?? { ...EMPTY_ENTRY, location: l.location ?? '', remarks: l.remarks ?? '' };
       if (l.condition === 'Damage') e.damage += l.qty; else e.fresh += l.qty;
+      this.restoreRate(e, l);
       entries[ref] = e;
     }
     this.entries.set(entries);
+  }
+
+  /**
+   * Keeps the WSP / discount a draft was saved with. Lines saved before
+   * per-line editing (no discountPct) stay on the current defaults, as before.
+   */
+  private restoreRate(e: Entry, l: SalesReturnLine): void {
+    if (l.discountPct === undefined) return;
+    e.price = l.price;
+    e.discountPct = l.discountPct;
   }
 
   async postDraft(ret: SalesReturn): Promise<void> {

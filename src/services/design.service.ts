@@ -95,11 +95,12 @@ import {
   QueryDocumentSnapshot,
   serverTimestamp,
 } from '@angular/fire/firestore';
-import { getDocs } from './firestore-reads';
+import { getDoc, getDocs, runTransaction } from './firestore-reads';
 import { syncPageSize } from './firestore-pagination.util';
 import { Storage, ref, uploadBytes, getDownloadURL, deleteObject } from '@angular/fire/storage';
 import { firstValueFrom, Observable } from 'rxjs';
 import type { Design, SizePrice } from '../models/design.model';
+import { InventoryService } from './inventory.service';
 import { SyncedCollectionCache, byCreatedAtDesc } from './synced-collection-cache.util';
 
 @Injectable({ providedIn: 'root' })
@@ -107,6 +108,7 @@ export class DesignService {
 
     private firestore = inject(Firestore);
     private storage = inject(Storage);
+    private inventoryService = inject(InventoryService);
     private designRef = collection(this.firestore, 'designs');
 
     // Master data, invalidated on write.
@@ -177,6 +179,122 @@ export class DesignService {
         this.designsCache.invalidate();
     }
 
+    /**
+     * Makes the next getDesigns() run a delta sync (only designs changed since
+     * this device's last sync, plus a count() check) instead of reusing the
+     * list already loaded in this session. For screens whose figures depend on
+     * prices edited on another device (e.g. stock value from costPrice).
+     */
+    markStale(): void {
+        this.designsCache.invalidate();
+    }
+
+    /**
+     * Updates per-size prices by BARCODE — the bulk "update existing" path for
+     * Design Master price columns (CostPrice / MRP / WSP Excel update). Only the
+     * fields present in each entry are changed; everything else on the design
+     * is left as stored. Each design is read-modify-written inside its own
+     * transaction so a concurrent edit of another size isn't lost.
+     * Returns the number of sizes changed and barcodes not found.
+     */
+    async updateSizePricesByBarcode(
+        updates: Array<{ barcode: string; costPrice?: number; price?: number; WSP?: number }>
+    ): Promise<{ sizesUpdated: number; designsUpdated: number; notFound: string[]; failed: { styleNo: string; reason: string }[] }> {
+        // Delta-sync first so designs created on another device are matched too.
+        this.invalidateCache();
+        const designs = await firstValueFrom(this.getDesigns());
+        const byBarcode = new Map<string, Design>();
+        for (const d of designs) {
+            for (const s of d.sizes ?? []) {
+                const bc = String(s.BARCODE ?? '').trim();
+                if (bc && d.id) byBarcode.set(bc, d);
+            }
+        }
+
+        const perDesign = new Map<string, { design: Design; changes: Map<string, { costPrice?: number; price?: number; WSP?: number }> }>();
+        const notFound: string[] = [];
+        for (const u of updates) {
+            const bc = String(u.barcode ?? '').trim();
+            const design = byBarcode.get(bc);
+            if (!design) { notFound.push(bc); continue; }
+            let entry = perDesign.get(design.id!);
+            if (!entry) { entry = { design, changes: new Map() }; perDesign.set(design.id!, entry); }
+            entry.changes.set(bc, { ...(entry.changes.get(bc) ?? {}), ...pickDefined(u) });
+        }
+
+        let sizesUpdated = 0;
+        let designsUpdated = 0;
+        const failed: { styleNo: string; reason: string }[] = [];
+        const changedCosts = new Map<string, number>();
+        for (const [designId, { design, changes }] of perDesign) {
+            const localCosts = new Map<string, number>();
+            try {
+                const changed = await this.patchSizesInTransaction(designId, (size) => {
+                    const c = changes.get(String(size.BARCODE ?? '').trim());
+                    if (!c) return null;
+                    const next: SizePrice = { ...size, ...c };
+                    if (c.costPrice !== undefined && Number(c.costPrice) !== Number(size.costPrice ?? 0)) {
+                        localCosts.set(String(size.BARCODE ?? '').trim(), Number(c.costPrice));
+                    }
+                    const same = Number(next.costPrice ?? 0) === Number(size.costPrice ?? 0)
+                        && Number(next.price) === Number(size.price) && Number(next.WSP) === Number(size.WSP);
+                    return same ? null : next;
+                });
+                if (changed > 0) { sizesUpdated += changed; designsUpdated++; }
+                localCosts.forEach((cost, bc) => changedCosts.set(bc, cost));
+            } catch (err: any) {
+                failed.push({ styleNo: design.styleNo, reason: err?.message ?? 'Unknown error' });
+            }
+        }
+        if (designsUpdated > 0) this.invalidateCache();
+        await this.pushCostPricesToInventory([...changedCosts].map(([barcode, costPrice]) => ({ barcode, costPrice })));
+        return { sizesUpdated, designsUpdated, notFound, failed };
+    }
+
+    /**
+     * Sets costPrice on design sizes that have none yet (missing or 0) — used
+     * after a GRN approval so a cost entered on Goods Inward reaches Design
+     * Master when the master had no cost. Never overwrites an existing cost.
+     */
+    async fillMissingCostPrices(entries: Array<{ designId: string; barcode: string; costPrice: number }>): Promise<number> {
+        const byDesign = new Map<string, Map<string, number>>();
+        for (const e of entries) {
+            if (!e.designId || !(e.costPrice > 0)) continue;
+            const m = byDesign.get(e.designId) ?? new Map<string, number>();
+            m.set(String(e.barcode ?? '').trim(), e.costPrice);
+            byDesign.set(e.designId, m);
+        }
+        let filled = 0;
+        for (const [designId, costs] of byDesign) {
+            filled += await this.patchSizesInTransaction(designId, (size) => {
+                const cost = costs.get(String(size.BARCODE ?? '').trim());
+                if (cost == null || (Number(size.costPrice) || 0) > 0) return null;
+                return { ...size, costPrice: cost };
+            });
+        }
+        if (filled > 0) this.invalidateCache();
+        return filled;
+    }
+
+    /** Re-reads one design live and rewrites its sizes[] where `patch` returns a replacement. Returns the count of sizes changed. */
+    private async patchSizesInTransaction(designId: string, patch: (size: SizePrice) => SizePrice | null): Promise<number> {
+        const designDoc = doc(this.firestore, `designs/${designId}`);
+        return runTransaction(this.firestore, async (tx) => {
+            const snap = await tx.get(designDoc);
+            if (!snap.exists()) return 0;
+            const sizes = ((snap.data() as Design).sizes ?? []) as SizePrice[];
+            let changed = 0;
+            const nextSizes = sizes.map((s) => {
+                const next = patch(s);
+                if (!next) return s;
+                changed++;
+                return next;
+            });
+            if (changed > 0) tx.update(designDoc, { sizes: nextSizes, updatedAt: serverTimestamp() });
+            return changed;
+        });
+    }
+
     // 🔹 CREATE DESIGN (no id) — returns the new document's id
     async createDesign(
         design: Omit<Design, 'id'>
@@ -191,6 +309,7 @@ export class DesignService {
         updatedAt: serverTimestamp()
         });
         this.invalidateCache();
+        await this.pushCostPricesToInventory(costEntries(data.sizes));
         return docRef.id;
     }
 
@@ -200,11 +319,34 @@ export class DesignService {
 
         const { id, ...data } = design;
         const designDoc = doc(this.firestore, `designs/${id}`);
+        // Stored cost per barcode BEFORE this save — only sizes whose cost
+        // actually changed are pushed to inventory, so re-saving a design for an
+        // unrelated edit doesn't overwrite a cost entered on a later GRN.
+        let before = new Map<string, number>();
+        try {
+            const snap = await getDoc(designDoc);
+            before = new Map(costEntries((snap.data() as Design | undefined)?.sizes).map((e) => [e.barcode, e.costPrice] as const));
+        } catch {
+            // Unknown previous state — push every cost (same result as a changed cost).
+        }
         await updateDoc(designDoc, {
         ...data,
         updatedAt: serverTimestamp()
         });
         this.invalidateCache();
+        await this.pushCostPricesToInventory(costEntries(data.sizes).filter((e) => before.get(e.barcode) !== e.costPrice));
+    }
+
+    // Best-effort: the design itself is already saved. Keeps inventory.costPrice
+    // (what stock-value reports read first) equal to the latest cost set in
+    // Design Master — see InventoryService.applyCostPrices.
+    private async pushCostPricesToInventory(entries: Array<{ barcode: string; costPrice: number }>): Promise<void> {
+        if (!entries.length) return;
+        try {
+            await this.inventoryService.applyCostPrices(entries);
+        } catch (err) {
+            console.warn('Design saved, but cost prices could not be copied to inventory:', err);
+        }
     }
 
     // 🔹 UPDATE JUST THE IMAGE URL — used after an image upload completes so a slow
@@ -331,4 +473,18 @@ export class DesignService {
         const snap = await getDocs(q);
         return snap.empty ? null : ({ ...snap.docs[0].data(), id: snap.docs[0].id } as Design);
     }
+}
+
+function pickDefined<T extends object>(obj: T): Partial<T> {
+    const out: Partial<T> = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (k !== 'barcode' && v !== undefined && v !== null && !Number.isNaN(v)) (out as any)[k] = v;
+    }
+    return out;
+}
+
+function costEntries(sizes: SizePrice[] | undefined): Array<{ barcode: string; costPrice: number }> {
+    return (sizes ?? [])
+        .map((s) => ({ barcode: String(s.BARCODE ?? '').trim(), costPrice: Number(s.costPrice) || 0 }))
+        .filter((e) => e.barcode && e.costPrice > 0);
 }

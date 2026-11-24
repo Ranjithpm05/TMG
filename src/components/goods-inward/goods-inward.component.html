@@ -446,13 +446,18 @@
           <table class="min-w-full">
             <thead class="bg-gray-50">
               <tr>
-                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Inward No</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <button type="button" (click)="toggleSortOrder()" class="inline-flex items-center gap-1 uppercase hover:text-indigo-700" [title]="sortAsc() ? 'Ascending — click for descending' : 'Descending — click for ascending'">
+                    Inward No <span class="text-indigo-600">{{ sortAsc() ? '▲' : '▼' }}</span>
+                  </button>
+                </th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Supplier</th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Invoice</th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Received</th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Lines</th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Qty</th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Value (₹)</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Cost Value (₹)</th>
                 <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                 <th class="relative px-6 py-3"><span class="sr-only">Actions</span></th>
               </tr>
@@ -465,15 +470,21 @@
                   <td class="px-6 py-4 whitespace-nowrap"><div class="text-sm text-gray-700">{{grn.invoiceNo}}</div><div class="text-xs text-gray-400">{{grn.invoiceDate}}</div></td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{grn.receivedDate}}</td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{grn.items.length}}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-800">{{getGrnTotalReceived(grn)}} pcs</td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-800">
+                    <div>{{getGrnTotalReceived(grn)}} fresh</div>
+                    @if (getGrnTotalDamage(grn) > 0) { <div class="text-xs font-semibold text-red-600">{{getGrnTotalDamage(grn)}} damage</div> }
+                  </td>
                   <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{{getGrnTotalValue(grn) | number:'1.2-2'}}</td>
+                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">{{getGrnTotalCostValue(grn) ? (getGrnTotalCostValue(grn) | number:'1.2-2') : '–'}}</td>
                   <td class="px-6 py-4 whitespace-nowrap"><span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full" [class]="getStatusClass(grn.status)">{{grn.status}}</span></td>
                   <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                     <button (click)="showViewMode(grn)" class="text-indigo-600 hover:text-indigo-900 mr-3">View</button>
                     @if (grn.status === 'Pending') {
                         <button (click)="showEditForm(grn)" class="text-indigo-600 hover:text-indigo-900 mr-3">Edit</button>
                     }
-                    <button (click)="deleteGrn(grn)" class="text-red-600 hover:text-red-900">Delete</button>
+                    @if (grn.status !== 'Approving') {
+                      <button (click)="deleteGrn(grn)" class="text-red-600 hover:text-red-900" [title]="grn.status === 'Approved' ? 'Deletes the GRN and reverses its stock' : 'Delete'">Delete</button>
+                    }
                   </td>
                 </tr>
               }
@@ -511,7 +522,6 @@
     @if (grn) {
         @let sizes    = getPreviewSizes(grn);
         @let rows     = getPreviewRows(grn);
-        @let totalQty = rows.reduce ? 0 : 0;
         <div class="space-y-5 animate-fade-in">
 
         <!-- ── Header card ── -->
@@ -585,14 +595,17 @@
                     @for (sz of sizes; track sz) {
                     <th class="px-3 py-3 text-center text-xs font-semibold min-w-[44px]">{{sz}}</th>
                     }
-                    <th class="px-3 py-3 text-center text-xs font-semibold">Qty</th>
+                    <th class="px-3 py-3 text-center text-xs font-semibold">Fresh</th>
+                    <th class="px-3 py-3 text-center text-xs font-semibold">Damage</th>
+                    <th class="px-3 py-3 text-right text-xs font-semibold">Cost(Rs)</th>
                     <th class="px-3 py-3 text-right text-xs font-semibold">Rate(Rs)</th>
                     <th class="px-3 py-3 text-right text-xs font-semibold">MRP(Rs)</th>
-                    <th class="px-3 py-3 text-right text-xs font-semibold">Total(Rs)</th>
+                    <th class="px-3 py-3 text-right text-xs font-semibold" title="(Fresh + Damage) × Cost">Cost Value(Rs)</th>
+                    <th class="px-3 py-3 text-right text-xs font-semibold" title="Fresh × Rate (WSP)">Total(Rs)</th>
                 </tr>
                 </thead>
                 <tbody>
-                @for (row of rows; track row.label; let i = $index) {
+                @for (row of rows; track $index; let i = $index) {
                     <tr class="border-b border-gray-100" [class.bg-white]="i%2===0" [class.bg-gray-50]="i%2!==0">
                     <td class="px-3 py-3 text-center text-gray-500 text-xs">{{i+1}}</td>
                     <td class="px-4 py-3">
@@ -603,13 +616,18 @@
                     </td>
                     @for (sz of sizes; track sz) {
                         @let q = getQtyForSize(row, sz);
-                        <td class="px-3 py-3 text-center text-sm" [class.font-semibold]="q>0" [class.text-gray-800]="q>0" [class.text-gray-300]="q===0">
-                        {{q > 0 ? q : '-'}}
+                        @let d = getDamageForSize(row, sz);
+                        <td class="px-3 py-3 text-center text-sm" [class.font-semibold]="q>0" [class.text-gray-800]="q>0" [class.text-gray-300]="q===0 && d===0">
+                        {{q > 0 ? q : (d > 0 ? 0 : '-')}}
+                        @if (d > 0) { <div class="text-[10px] font-bold text-red-600">D {{d}}</div> }
                         </td>
                     }
-                    <td class="px-3 py-3 text-center font-bold text-indigo-700">{{row.total}}</td>
+                    <td class="px-3 py-3 text-center font-bold text-indigo-700">{{row.fresh}}</td>
+                    <td class="px-3 py-3 text-center font-bold" [class.text-red-600]="row.damage>0" [class.text-gray-300]="row.damage===0">{{row.damage > 0 ? row.damage : '-'}}</td>
+                    <td class="px-3 py-3 text-right text-gray-600">{{row.costPrice ? (row.costPrice | number:'1.2-2') : '-'}}@if (rowHasMixedPrices(row)) {<span class="text-amber-600" title="Prices differ by size in this row — first size shown">*</span>}</td>
                     <td class="px-3 py-3 text-right text-gray-600">{{row.WSP | number:'1.2-2'}}</td>
                     <td class="px-3 py-3 text-right text-gray-600">{{row.MRP | number:'1.2-2'}}</td>
+                    <td class="px-3 py-3 text-right text-gray-700">{{row.costValue ? (row.costValue | number:'1.2-2') : '-'}}</td>
                     <td class="px-3 py-3 text-right font-bold text-gray-800">{{row.value | number:'1.2-2'}}</td>
                     </tr>
                 }
@@ -618,7 +636,9 @@
                 <tr class="bg-gray-100 border-t-2 border-gray-300">
                     <td [attr.colspan]="2 + sizes.length" class="px-4 py-3 text-right font-bold text-gray-700">Total</td>
                     <td class="px-3 py-3 text-center font-bold text-indigo-700">{{viewTotalReceived()}} pcs</td>
-                    <td colspan="2"></td>
+                    <td class="px-3 py-3 text-center font-bold text-red-600">{{viewTotalDamage()}} pcs</td>
+                    <td colspan="3"></td>
+                    <td class="px-3 py-3 text-right font-bold text-gray-700">₹ {{viewTotalCostValue() | number:'1.2-2'}}</td>
                     <td class="px-3 py-3 text-right font-bold text-indigo-700">₹ {{viewTotalValue() | number:'1.2-2'}}</td>
                 </tr>
                 </tfoot>
@@ -635,7 +655,7 @@
             @if (grn.status === 'Approved' && grn.approvedAt) {
             <div class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg flex items-center gap-2">
                 <svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                <p class="text-sm text-green-800 font-medium">Approved on {{formatDate(grn.approvedAt)}} — Inventory updated.</p>
+                <p class="text-sm text-green-800 font-medium">Approved on {{formatDate(grn.approvedAt)}} — Inventory updated (fresh pcs to stock@if (viewTotalDamage() > 0) {, damage pcs to damage stock}).</p>
             </div>
             }
         </div>
@@ -664,9 +684,15 @@
       <!-- Items Section -->
       <div class="bg-white shadow-lg rounded-xl p-6 sm:p-8">
         <div class="flex justify-between items-center mb-5">
-          <h3 class="text-lg font-semibold text-gray-700">Line Items</h3>
+          <div>
+            <h3 class="text-lg font-semibold text-gray-700">Line Items</h3>
+            <p class="text-xs text-gray-500 mt-0.5">Fresh pcs go into sellable stock on approval; Damage pcs are kept in damage stock only. Cost Price &amp; MRP are prefilled from Design Master and can be edited.</p>
+          </div>
           <div class="flex gap-3">
-            <span class="px-3 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-semibold text-green-700">{{totalReceived()}} pcs</span>
+            <span class="px-3 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-semibold text-green-700">{{totalReceived()}} fresh pcs</span>
+            @if (totalDamage() > 0) {
+              <span class="px-3 py-1 bg-red-50 border border-red-200 rounded-full text-xs font-semibold text-red-700">{{totalDamage()}} damage pcs</span>
+            }
             <span class="px-3 py-1 bg-indigo-50 border border-indigo-200 rounded-full text-xs font-semibold text-indigo-700">₹ {{totalValue() | number:'1.0-0'}}</span>
           </div>
         </div>
@@ -687,21 +713,36 @@
         @if (formItems().length > 0) {
           <div class="overflow-x-auto rounded-lg border border-gray-200">
             <table class="min-w-full text-sm">
-              <thead class="bg-gray-50"><tr><th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Design</th><th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Size</th><th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Barcode</th><th class="px-3 py-3 text-center text-xs font-medium text-gray-500 uppercase w-28">Qty Received</th><th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">WSP (₹)</th><th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">Value (₹)</th><th class="w-10"></th></tr></thead>
+              <thead class="bg-gray-50"><tr>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-left">Design</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-left">Size</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-left">Barcode</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-center w-24" title="Sellable pieces — added to inventory stock">Fresh Pcs</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-center w-24" title="Damaged pieces — recorded in damage stock, NOT added to sellable stock">Damage Pcs</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-center w-28">Cost Price (₹)</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-center w-28">MRP (₹)</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-right">WSP (₹)</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-right" title="Fresh pcs × WSP">Value (₹)</th>
+                <th class="px-3 py-3 text-xs font-medium text-gray-500 uppercase text-right" title="(Fresh + Damage) pcs × Cost Price">Cost Value (₹)</th>
+                <th class="w-10"></th></tr></thead>
               <tbody class="divide-y divide-gray-100">
                 @for (item of formItems(); track item.barcode) {
                   <tr class="hover:bg-gray-50 animate-fade-in-sm">
                     <td class="px-3 py-3"><div class="font-medium text-gray-800">{{item.styleNo}}</div><div class="text-xs text-gray-500">{{item.color}}@if(item.sleeveType){<span class="ml-1 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-700">{{item.sleeveType}}</span>}</div></td>
                     <td class="px-3 py-3 font-semibold text-gray-700">{{item.size}}</td>
                     <td class="px-3 py-3 text-gray-500 font-mono text-xs">{{item.barcode}}</td>
-                    <td class="px-3 py-3"><input type="number" min="0" [ngModel]="item.receivedQty" (ngModelChange)="updateItemQty(item.barcode,$event)" class="w-full text-center border border-gray-300 rounded-md text-sm py-1.5 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></td>
+                    <td class="px-3 py-3"><input type="number" min="0" [ngModel]="item.receivedQty" (ngModelChange)="updateItemField(item.barcode,'receivedQty',$event)" class="w-full text-center border border-green-300 bg-green-50/40 rounded-md text-sm py-1.5 focus:ring-2 focus:ring-green-500 focus:outline-none"></td>
+                    <td class="px-3 py-3"><input type="number" min="0" [ngModel]="item.damageQty ?? 0" (ngModelChange)="updateItemField(item.barcode,'damageQty',$event)" class="w-full text-center border border-red-300 bg-red-50/40 rounded-md text-sm py-1.5 focus:ring-2 focus:ring-red-500 focus:outline-none"></td>
+                    <td class="px-3 py-3"><input type="number" min="0" step="0.01" [ngModel]="item.costPrice ?? 0" (ngModelChange)="updateItemField(item.barcode,'costPrice',$event)" [class.border-red-400]="!item.costPrice" class="w-full text-right border border-gray-300 rounded-md text-sm py-1.5 px-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></td>
+                    <td class="px-3 py-3"><input type="number" min="0" step="0.01" [ngModel]="item.price" (ngModelChange)="updateItemField(item.barcode,'price',$event)" class="w-full text-right border border-gray-300 rounded-md text-sm py-1.5 px-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></td>
                     <td class="px-3 py-3 text-right text-gray-600">{{item.WSP | number:'1.2-2'}}</td>
-                    <td class="px-3 py-3 text-right font-semibold text-gray-800">{{(item.receivedQty * item.WSP) | number:'1.2-2'}}</td>
+                    <td class="px-3 py-3 text-right font-semibold text-gray-800">{{(freshQty(item) * (item.WSP || 0)) | number:'1.2-2'}}</td>
+                    <td class="px-3 py-3 text-right text-gray-700">{{(totalQty(item) * (item.costPrice || 0)) | number:'1.2-2'}}</td>
                     <td class="px-3 py-3"><button (click)="removeItem(item.barcode)" type="button" class="text-red-400 hover:text-red-600 transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button></td>
                   </tr>
                 }
               </tbody>
-              <tfoot class="bg-gray-50 border-t-2 border-gray-300"><tr><td colspan="3" class="px-3 py-3 text-right font-bold text-gray-700">Total</td><td class="px-3 py-3 text-center font-bold text-green-700">{{totalReceived()}} pcs</td><td></td><td class="px-3 py-3 text-right font-bold text-indigo-700">₹ {{totalValue() | number:'1.2-2'}}</td><td></td></tr></tfoot>
+              <tfoot class="bg-gray-50 border-t-2 border-gray-300"><tr><td colspan="3" class="px-3 py-3 text-right font-bold text-gray-700">Total</td><td class="px-3 py-3 text-center font-bold text-green-700">{{totalReceived()}} pcs</td><td class="px-3 py-3 text-center font-bold text-red-600">{{totalDamage()}} pcs</td><td colspan="3"></td><td class="px-3 py-3 text-right font-bold text-indigo-700">₹ {{totalValue() | number:'1.2-2'}}</td><td class="px-3 py-3 text-right font-bold text-gray-700">₹ {{totalCostValue() | number:'1.2-2'}}</td><td></td></tr></tfoot>
             </table>
           </div>
         } @else {

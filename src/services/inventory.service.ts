@@ -6,7 +6,7 @@ import {
 import { getAggregateFromServer, getCountFromServer, getDocs } from './firestore-reads';
 import { Observable } from 'rxjs';
 import type { InventoryItem } from '../models/inventory.model';
-import type { GoodsInwardItem } from '../models/goods-inward.model';
+import { GRN_DAMAGE_LOCATION, grnDamageQty, grnFreshQty, grnTotalQty, type GoodsInwardItem } from '../models/goods-inward.model';
 import { fetchAllDocs } from './firestore-pagination.util';
 import { SyncedCollectionCache } from './synced-collection-cache.util';
 import { withTimeout } from './sync.engine';
@@ -122,19 +122,26 @@ export class InventoryService {
    * increment() so concurrent writers touching the same barcode can't lose an update
    * to a stale read. Pass direction: -1 to build the exact reverse (compensation) of a
    * previously-applied +1 call for the same items/grnNo.
+   *
+   * Fresh pieces (item.receivedQty) go into inventory.currentStock / totalReceived.
+   * Damage pieces (item.damageQty) never touch sellable stock: they go into
+   * damageStock/{inventoryId} (the same collection Sales Return damage uses),
+   * under byLocation[GRN_DAMAGE_LOCATION]. Each returned op may therefore write
+   * up to TWO documents — callers sizing batches must allow 2 writes per op.
    */
   async buildInventoryOps(items: GoodsInwardItem[], grnNo: string, direction: 1 | -1 = 1): Promise<InventoryBatchOp[]> {
-    const validItems = items.filter(item => (Number(item.receivedQty) || 0) > 0);
+    const validItems = items.filter(item => grnTotalQty(item) > 0);
     if (!validItems.length) return [];
 
     // Aggregate by barcode so duplicate entries in one GRN are combined before writing.
-    const byBarcode = new Map<string, { item: GoodsInwardItem; totalQty: number }>();
+    const byBarcode = new Map<string, { item: GoodsInwardItem; freshQty: number; damageQty: number }>();
     for (const item of validItems) {
       const entry = byBarcode.get(item.barcode);
       if (entry) {
-        entry.totalQty += Number(item.receivedQty);
+        entry.freshQty += grnFreshQty(item);
+        entry.damageQty += grnDamageQty(item);
       } else {
-        byBarcode.set(item.barcode, { item, totalQty: Number(item.receivedQty) });
+        byBarcode.set(item.barcode, { item, freshQty: grnFreshQty(item), damageQty: grnDamageQty(item) });
       }
     }
     const dedupedItems = [...byBarcode.values()];
@@ -147,37 +154,59 @@ export class InventoryService {
         .map((inv) => [inv.barcode, inv] as const)
     );
 
-    return dedupedItems.map(({ item, totalQty }) => {
-      const signedQty = direction * totalQty;
+    return dedupedItems.map(({ item, freshQty, damageQty }) => {
       const existing = existingByBarcode.get(item.barcode);
+      const costPrice = Number(item.costPrice) || 0;
       if (!existing) {
         if (direction === -1) {
           // Compensating a chunk whose target doc no longer exists — nothing to revert.
           console.warn(`Inventory compensation skipped: no inventory doc for barcode ${item.barcode}`);
           return (_batch: WriteBatch) => {};
         }
-        return (batch: WriteBatch) => batch.set(doc(this.invRef), {
-          barcode: item.barcode, designId: item.designId,
-          styleNo: item.styleNo, color: item.color, group: item.group,
-          size: item.size, ...(item.sleeveType ? { sleeveType: item.sleeveType } : {}),
-          fabricType: item.fabricType, currentStock: totalQty,
-          totalReceived: totalQty,
-          WSP: item.WSP, price: item.price, lastGrnNo: grnNo,
-          createdAt: serverTimestamp(), updatedAt: serverTimestamp()
-        });
+        const invDocRef = doc(this.invRef);
+        return (batch: WriteBatch) => {
+          batch.set(invDocRef, {
+            barcode: item.barcode, designId: item.designId,
+            styleNo: item.styleNo, color: item.color, group: item.group,
+            size: item.size, ...(item.sleeveType ? { sleeveType: item.sleeveType } : {}),
+            fabricType: item.fabricType, currentStock: freshQty,
+            totalReceived: freshQty,
+            WSP: item.WSP, price: item.price, ...(costPrice > 0 ? { costPrice } : {}), lastGrnNo: grnNo,
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+          });
+          if (damageQty > 0) this.writeDamage(batch, invDocRef.id, item, damageQty);
+        };
       }
-      return (batch: WriteBatch) => batch.update(doc(this.firestore, `inventory/${existing.id}`), {
-        currentStock: increment(signedQty),
-        totalReceived: increment(signedQty),
-        ...(direction === 1 ? { WSP: item.WSP, price: item.price, lastGrnNo: grnNo } : {}),
-        updatedAt: serverTimestamp()
-      });
+      return (batch: WriteBatch) => {
+        if (freshQty > 0 || direction === 1) {
+          batch.update(doc(this.firestore, `inventory/${existing.id}`), {
+            ...(freshQty > 0 ? { currentStock: increment(direction * freshQty), totalReceived: increment(direction * freshQty) } : {}),
+            ...(direction === 1
+              ? { WSP: item.WSP, price: item.price, ...(costPrice > 0 ? { costPrice } : {}), lastGrnNo: grnNo }
+              : {}),
+            updatedAt: serverTimestamp()
+          });
+        }
+        if (damageQty > 0) this.writeDamage(batch, existing.id!, item, direction * damageQty);
+      };
     });
+  }
+
+  /** Adds (or, with a negative qty, removes) GRN damage pieces in damageStock/{inventoryId}. */
+  private writeDamage(batch: WriteBatch, inventoryId: string, item: GoodsInwardItem, signedQty: number): void {
+    batch.set(doc(this.firestore, `damageStock/${inventoryId}`), {
+      inventoryId, barcode: item.barcode, styleNo: item.styleNo, color: item.color, size: item.size,
+      ...(item.sleeveType ? { sleeveType: item.sleeveType } : {}),
+      qty: increment(signedQty),
+      byLocation: { [GRN_DAMAGE_LOCATION]: increment(signedQty) },
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
   }
 
   async upsertFromGrn(items: GoodsInwardItem[], grnNo: string): Promise<void> {
     const operations = await this.buildInventoryOps(items, grnNo, 1);
-    await this.commitInChunks(operations);
+    // ≤2 writes per op (inventory + damageStock) — stay under the 500-write batch limit.
+    await this.commitInChunks(operations, 225);
     this.invalidateCache();
   }
 
@@ -197,6 +226,49 @@ export class InventoryService {
       await batch.commit();
       opts?.onChunkCommitted?.(chunkIndex);
     }
+  }
+
+  /**
+   * Damage pieces held per inventory record (damageStock/{inventoryId}.qty) —
+   * GRN damage pcs plus Sales Return damage pcs. Never part of currentStock.
+   * One read of the (small) damageStock collection.
+   */
+  async getDamageQtyByInventoryId(): Promise<Map<string, number>> {
+    const snap = await getDocs(query(collection(this.firestore, 'damageStock')));
+    const map = new Map<string, number>();
+    for (const d of snap.docs) {
+      const qty = Number(d.data()['qty']) || 0;
+      if (qty > 0) map.set(String(d.data()['inventoryId'] ?? d.id), qty);
+    }
+    return map;
+  }
+
+  /**
+   * Copies Design Master cost prices onto the matching inventory records
+   * (by barcode), so a cost edited in Design Master (form or bulk Excel
+   * update) reaches stock-value reports the same way a cost entered on a GRN
+   * does — inventory.costPrice is always the most recently set cost. Only
+   * records whose cost actually differs are written. Returns docs updated.
+   */
+  async applyCostPrices(entries: Array<{ barcode: string; costPrice: number }>): Promise<number> {
+    const costByBarcode = new Map<string, number>();
+    for (const e of entries) {
+      const bc = String(e.barcode ?? '').trim();
+      const cost = Number(e.costPrice) || 0;
+      if (bc && cost > 0) costByBarcode.set(bc, cost);
+    }
+    if (!costByBarcode.size) return 0;
+    const docs = await this.getInventoryByBarcodes([...costByBarcode.keys()]);
+    const ops: InventoryBatchOp[] = [];
+    for (const inv of docs) {
+      const cost = costByBarcode.get(inv.barcode);
+      if (cost === undefined || !inv.id || Number(inv.costPrice) === cost) continue;
+      ops.push((batch) => batch.update(doc(this.firestore, `inventory/${inv.id}`), { costPrice: cost, updatedAt: serverTimestamp() }));
+    }
+    if (!ops.length) return 0;
+    await this.commitInChunks(ops, 450);
+    this.invalidateCache();
+    return ops.length;
   }
 
   async getInventoryByBarcodes(barcodes: string[]): Promise<InventoryItem[]> {

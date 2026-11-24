@@ -257,3 +257,161 @@ export const DC_DELIVERY_STATUS_LABEL: Record<DCDeliveryStatus, string> = {
   delivered: 'Delivered',
   closed: 'Balance Closed',
 };
+
+// ─── Excel upload of a delivery's quantities (pending DC) ───────────────────
+
+/** Header → canonical column. Headers are matched case/space/punctuation-insensitively. */
+const DELIVERY_EXCEL_HEADER_ALIASES: Record<string, string[]> = {
+  design: ['design', 'designno', 'style', 'styleno', 'productno', 'product'],
+  color: ['shade', 'color', 'colour'],
+  sleeve: ['sleeve', 'sleevetype'],
+  mrp: ['mrp'],
+  size: ['size'],
+  qty: ['deliverqty', 'deliveryqty', 'qty', 'quantity', 'dispatchqty'],
+  barcode: ['barcode', 'ean'],
+};
+
+const normKey = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const normVal = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+export const DELIVERY_EXCEL_HEADERS = ['Design', 'Shade', 'Sleeve', 'MRP', 'Size', 'Barcode', 'Balance', 'Deliver Qty'];
+
+/** One row per pending item/size (design-wise ascending), Deliver Qty pre-filled with the full balance — edit and upload back. */
+export function buildDeliveryExcelTemplateRows(dc: DeliveryChallan): (string | number)[][] {
+  const rows: (string | number)[][] = [DELIVERY_EXCEL_HEADERS];
+  const sizes = dc.sizes ?? [];
+  const sizeRank = (s: string) => { const i = sizes.indexOf(s); return i === -1 ? 9999 : i; };
+  const cmp = (a: unknown, b: unknown) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
+  const pendingRows = summarizeDCDelivery(dc).rows
+    .filter((r) => r.balanceQty > 0)
+    .sort((a, b) => cmp(a.item.styleNo, b.item.styleNo) || cmp(a.item.color, b.item.color) || cmp(a.item.sleeveType, b.item.sleeveType) || (a.item.mrp - b.item.mrp));
+  for (const row of pendingRows) {
+    for (const [size, balance] of Object.entries(row.balance).sort((a, b) => sizeRank(a[0]) - sizeRank(b[0]))) {
+      if (balance <= 0) continue;
+      const mrp = row.item.mrpBySize?.[size] ?? row.item.mrp;
+      rows.push([row.item.styleNo, row.item.color, row.item.sleeveType ?? '', mrp || '', size, '', balance, balance]);
+    }
+  }
+  return rows;
+}
+
+export interface DeliveryExcelResult {
+  requested: ItemSizeQty;
+  errors: string[];
+  matchedRows: number;
+  totalQty: number;
+}
+
+export interface DeliveryExcelBarcodeInfo {
+  styleNo: string;
+  color: string;
+  size: string;
+  sleeveType?: string;
+}
+
+/** Distinct barcodes in the Barcode column (to resolve against Design Master before parsing). */
+export function deliveryExcelBarcodes(rawRows: unknown[][]): string[] {
+  const header = (rawRows[0] ?? []).map(normKey);
+  const idx = header.findIndex((h) => DELIVERY_EXCEL_HEADER_ALIASES['barcode'].includes(h));
+  if (idx === -1) return [];
+  return [...new Set(rawRows.slice(1).map((r) => String(r?.[idx] ?? '').trim()).filter(Boolean))];
+}
+
+/**
+ * Turns an uploaded sheet (array of rows, first row = headers) into this
+ * delivery's per item/size quantities for `dc`. Two layouts are accepted:
+ *  - long: Design, Shade, Sleeve, MRP, Size, Deliver Qty (one row per size) -
+ *    the template from buildDeliveryExcelTemplateRows; Barcode may replace
+ *    Design/Shade/Size/Sleeve when `barcodeLookup` resolves it;
+ *  - wide: Design, Shade, Sleeve, MRP + one column per DC size holding qty.
+ * Rows are matched to the DC's items by design + shade (+ sleeve, + MRP when
+ * given); quantities for the same item/size are summed. Anything that can't
+ * be matched, is ambiguous, isn't a whole number, or exceeds the pending
+ * balance is reported in `errors` and left out of `requested`.
+ */
+export function parseDeliveryExcel(
+  dc: DeliveryChallan,
+  rawRows: unknown[][],
+  barcodeLookup: Map<string, DeliveryExcelBarcodeInfo> = new Map(),
+): DeliveryExcelResult {
+  const errors: string[] = [];
+  const requested: ItemSizeQty = {};
+  const result: DeliveryExcelResult = { requested, errors, matchedRows: 0, totalQty: 0 };
+  if (!rawRows.length) { errors.push('The sheet is empty.'); return result; }
+
+  const header = (rawRows[0] ?? []).map(normKey);
+  const col = (name: string) => header.findIndex((h) => DELIVERY_EXCEL_HEADER_ALIASES[name].includes(h));
+  const iDesign = col('design'), iColor = col('color'), iSleeve = col('sleeve'), iMrp = col('mrp');
+  const iSize = col('size'), iQty = col('qty'), iBarcode = col('barcode');
+  const sizeCols = iSize === -1
+    ? (dc.sizes ?? []).map((size) => ({ size, idx: header.indexOf(normKey(size)) })).filter((c) => c.idx !== -1)
+    : [];
+  const longLayout = iSize !== -1 || iBarcode !== -1;
+  if (iDesign === -1 && iBarcode === -1) {
+    errors.push('Missing column "Design" (or "Barcode"). Use the downloaded template.');
+    return result;
+  }
+  if (longLayout && iQty === -1) {
+    errors.push('Missing column "Deliver Qty" (or "Qty").');
+    return result;
+  }
+  if (!longLayout && !sizeCols.length) {
+    errors.push('Missing column "Size" + "Deliver Qty" (or one column per size). Use the downloaded template.');
+    return result;
+  }
+
+  const summary = summarizeDCDelivery(dc);
+  const cell = (row: unknown[], i: number) => (i === -1 ? '' : String(row?.[i] ?? '').trim());
+
+  const add = (rowNo: number, design: string, color: string, sleeve: string, mrpText: string, size: string, qtyText: string) => {
+    if (qtyText === '') return;
+    const qty = Number(qtyText);
+    if (!Number.isInteger(qty) || qty < 0) { errors.push(`Row ${rowNo}: Qty "${qtyText}" must be a whole number, 0 or more.`); return; }
+    if (qty === 0) return;
+    const mrp = mrpText === '' ? null : Number(mrpText);
+    let candidates = summary.rows.filter((r) =>
+      normVal(r.item.styleNo) === normVal(design)
+      && (color === '' || normVal(r.item.color) === normVal(color))
+      && (r.original[size] ?? 0) > 0);
+    if (sleeve !== '') candidates = candidates.filter((r) => normVal(r.item.sleeveType) === normVal(sleeve));
+    if (mrp != null && Number.isFinite(mrp)) {
+      candidates = candidates.filter((r) => Math.abs((r.item.mrpBySize?.[size] ?? r.item.mrp) - mrp) < 0.005);
+    }
+    const label = `${design}${color ? ' ' + color : ''}${sleeve ? ' ' + sleeve : ''} size ${size}`;
+    if (!candidates.length) { errors.push(`Row ${rowNo}: ${label} is not on ${dc.dcNo}.`); return; }
+    // Prefer the item that still has balance when the same design repeats.
+    const withBalance = candidates.filter((r) => (r.balance[size] ?? 0) > 0);
+    const pool = withBalance.length ? withBalance : candidates;
+    if (pool.length > 1) { errors.push(`Row ${rowNo}: ${label} matches ${pool.length} DC lines - add the Shade/Sleeve/MRP column to tell them apart.`); return; }
+    const target = pool[0];
+    const bucket = (requested[target.itemIndex] ??= {});
+    const next = (bucket[size] ?? 0) + qty;
+    const pending = target.balance[size] ?? 0;
+    if (next > pending) { errors.push(`Row ${rowNo}: ${label} - ${next} requested but only ${pending} pending.`); return; }
+    bucket[size] = next;
+    result.matchedRows++;
+    result.totalQty += qty;
+  };
+
+  for (let i = 1; i < rawRows.length; i++) {
+    const row = rawRows[i] ?? [];
+    if (row.every((c) => String(c ?? '').trim() === '')) continue;
+    const rowNo = i + 1;
+    let design = cell(row, iDesign), color = cell(row, iColor), sleeve = cell(row, iSleeve), size = cell(row, iSize);
+    const barcode = cell(row, iBarcode);
+    if (barcode && (!design || !size)) {
+      const info = barcodeLookup.get(barcode);
+      if (!info) { errors.push(`Row ${rowNo}: barcode ${barcode} not found in Design Master.`); continue; }
+      design = info.styleNo; color = color || info.color; size = info.size; sleeve = sleeve || info.sleeveType || '';
+    }
+    if (!design) { errors.push(`Row ${rowNo}: Design is blank.`); continue; }
+    if (longLayout) {
+      if (!size) { errors.push(`Row ${rowNo}: Size is blank.`); continue; }
+      add(rowNo, design, color, sleeve, cell(row, iMrp), size, cell(row, iQty));
+    } else {
+      for (const sc of sizeCols) add(rowNo, design, color, sleeve, cell(row, iMrp), sc.size, cell(row, sc.idx));
+    }
+  }
+  if (!result.totalQty && !errors.length) errors.push('No quantities found in the sheet.');
+  return result;
+}

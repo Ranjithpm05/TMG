@@ -17,7 +17,10 @@
 // Mode 'customer' (Customer-Based Scanned Return) returns scanned items of a
 // customer with no invoice: its lines carry invoiceId/invoiceNo/dcId = '' and
 // their own taxRate/hsnSac, priced from Design Master MRP + Client Master
-// margin/discount the same way Invoice generation prices them. They never
+// margin/discount the same way Invoice generation prices them. In every mode
+// the WSP and discount % of each line default to the bill / Client Master
+// values and can be changed per line at entry (price, discountPct; the
+// defaults are kept in basePrice / baseDiscountPct). They never
 // touch salesReturnLedger, so no sold-qty cap applies to them.
 
 export type SalesReturnStatus = 'Draft' | 'Posted' | 'Cancelled';
@@ -42,8 +45,23 @@ export interface SalesReturnLine {
   sleeveType?: string;
   description: string;
   mrp: number;
-  /** Billed unit price before invoice discount. */
+  /**
+   * Unit WSP (rate) the return is valued at, before discount. Defaults to the
+   * billed price (invoice modes) or the Client Master price (mode 'customer'),
+   * but the user may change it per line — see basePrice for the default.
+   */
   price: number;
+  /**
+   * Discount % applied to this line's qty × price. Defaults to the invoice's
+   * discountPct (mode 'customer': Client Master discountPct) and may be changed
+   * per line. Absent on lines saved before per-line editing existed — those
+   * were valued at their invoice / client discount.
+   */
+  discountPct?: number;
+  /** The default WSP before any manual change (billed / Client Master price) — for display and audit. */
+  basePrice?: number;
+  /** The default discount % before any manual change (invoice / Client Master) — for display and audit. */
+  baseDiscountPct?: number;
   /** Billed qty of this line on its invoice (snapshot for display; re-checked server-side on post). */
   soldQty: number;
   location: string;
