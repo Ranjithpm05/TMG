@@ -231,17 +231,15 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
   }
 
   // "Eligible" LR Entries for the currently-selected invoice — same
-  // Transport (case/whitespace-insensitive) and not already mapped to a
-  // different invoice: mapping is strictly one LR <-> one invoice, so an LR
-  // that already has any invoiceIds is only offered back for the invoice
-  // it's already mapped to (so it still shows as "Mapped" in the picker).
+  // Transport (case/whitespace-insensitive). One LR may cover several
+  // invoices (one consignment carrying multiple bills), so an LR already
+  // mapped to other invoices is still offered.
   eligibleLrEntries = computed(() => {
     const invoice = this.selectedInvoice();
     const transport = (invoice?.transport || '').trim().toLowerCase();
     if (!transport) return [];
     return this.lrEntries().filter((lr) =>
       (lr.transport || '').trim().toLowerCase() === transport
-      && (lr.invoiceIds.length === 0 || lr.id === invoice?.lrEntryId)
     );
   });
 
@@ -813,16 +811,13 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
     }
 
     // Same LR No. under the same transporter is the same physical LR - map
-    // the existing entry instead of creating a duplicate one.
+    // the existing entry instead of creating a duplicate one. An LR may
+    // already be mapped to other invoices (one LR, many invoices).
     const lrNoKey = form.lrNo.trim().toLowerCase();
     const transportKey = (invoice.transport || '').trim().toLowerCase();
     const existing = this.lrEntries().find((lr) =>
       lr.lrNo.trim().toLowerCase() === lrNoKey && (lr.transport || '').trim().toLowerCase() === transportKey);
     if (existing) {
-      if (existing.invoiceIds.length && !existing.invoiceIds.includes(invoice.id)) {
-        Swal.fire('LR Already Used', `LR No. ${existing.lrNo} already exists and is mapped to invoice ${existing.invoiceNos.join(', ') || 'another invoice'}.`, 'warning');
-        return;
-      }
       // The date/vehicle typed here used to be silently dropped when the LR
       // No. already existed - apply them to the existing entry first.
       this.isCreatingLr.set(true);

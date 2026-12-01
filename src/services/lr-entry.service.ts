@@ -62,11 +62,11 @@ export class LrEntryService {
     return this.normalize({ id: docRef.id, ...data });
   }
 
-  // Maps (or re-maps) one invoice to an LR Entry — strictly one LR <-> one
-  // invoice, so this rejects mapping onto an LR that's already mapped to a
-  // different invoice. Runs as a transaction so switching from LR A to LR B
-  // atomically drops it from A's invoiceIds and adds it to B's, and two
-  // rapid clicks can't add the same invoice twice or double-book an LR.
+  // Maps (or re-maps) one invoice to an LR Entry. One LR may be mapped to
+  // many invoices (each invoice still has at most one LR). Runs as a
+  // transaction so switching from LR A to LR B atomically drops it from A's
+  // invoiceIds and adds it to B's, and two rapid clicks can't add the same
+  // invoice twice.
   //
   // Validates the LR Entry's transporter actually matches the invoice's
   // Transport before mapping — the Invoice screen's picker already only
@@ -98,9 +98,6 @@ export class LrEntryService {
       const newLrData: any = newLrSnap.data();
       const newInvoiceIds: string[] = Array.isArray(newLrData?.invoiceIds) ? newLrData.invoiceIds : [];
       const newInvoiceNos: string[] = Array.isArray(newLrData?.invoiceNos) ? newLrData.invoiceNos : [];
-      if (newInvoiceIds.length > 0 && !newInvoiceIds.includes(invoice.id)) {
-        throw new Error('This LR Entry is already mapped to another invoice.');
-      }
       if (!newInvoiceIds.includes(invoice.id)) {
         tx.update(newLrRef, {
           invoiceIds: [...newInvoiceIds, invoice.id],

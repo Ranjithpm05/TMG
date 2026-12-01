@@ -143,9 +143,8 @@ export interface Invoice {
   // LR (Lorry Receipt) mapping — see LrEntry. lrNo/lrDate are denormalized
   // from the mapped LrEntry doc purely for display without an extra lookup;
   // lrEntryId is the source of truth (kept in sync by
-  // LrEntryService.mapInvoiceToLrEntry/unmapInvoiceFromLrEntry). Strictly
-  // one LR per invoice and one invoice per LR (LrEntry.invoiceIds holds at
-  // most this one id).
+  // LrEntryService.mapInvoiceToLrEntry/unmapInvoiceFromLrEntry). One LR
+  // per invoice; one LR may be shared by many invoices.
   lrEntryId?: string;
   lrNo?: string;
   lrDate?: any;

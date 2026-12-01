@@ -1,0 +1,143 @@
+<div class="animate-fade-in">
+  <div class="bg-white shadow-lg rounded-xl p-4 sm:p-8">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b pb-4 mb-6">
+      <div>
+        <h2 class="text-2xl sm:text-3xl font-bold text-gray-800">{{ reportTitle }}</h2>
+        <p class="text-sm text-gray-500 mt-1">Every Sales Return with its value, tax, original invoice and customer reference.</p>
+      </div>
+    </div>
+
+    <!-- Filters (apply instantly) -->
+    <div class="bg-white border border-gray-200 rounded-lg p-4 mb-4">
+      <div class="flex flex-wrap items-end gap-3">
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Return Date From</label>
+          <input type="date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)"
+                 class="block w-40 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">To</label>
+          <input type="date" [ngModel]="toDateFilter()" (ngModelChange)="toDateFilter.set($event)"
+                 class="block w-40 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Customer</label>
+          <select [ngModel]="customerFilter()" (ngModelChange)="customerFilter.set($event)"
+                  class="block w-60 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+            <option value="">All Customers</option>
+            @for (c of customerOptions(); track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Status</label>
+          <select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)"
+                  class="block w-36 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+            <option value="Posted">Posted</option>
+            <option value="Draft">Draft</option>
+            <option value="Cancelled">Cancelled</option>
+            <option value="">All</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Search</label>
+          <input type="text" placeholder="SR#, invoice, reference, GST..." [ngModel]="search()" (ngModelChange)="search.set($event)"
+                 class="block w-56 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+        </div>
+        <button type="button" (click)="resetFilters()" class="px-3 py-2 text-sm font-medium text-gray-600 hover:text-gray-900">Reset</button>
+      </div>
+    </div>
+
+    <div class="flex flex-col sm:flex-row justify-end items-start sm:items-center gap-2 mb-4">
+      <button (click)="exportExcel()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">Export Excel</button>
+      <button (click)="exportPdf()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">Export PDF</button>
+      <button (click)="printReport()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">Print</button>
+    </div>
+    <p class="text-xs text-gray-500 mb-4">{{ filterSummary() }}</p>
+
+    <app-report-status [loading]="isLoading()" [error]="error()" label="Sales Return Register" (retry)="retry()" />
+
+    @if (!isLoading() && !error()) {
+      @let t = totals();
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+        <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
+          <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Returns</p>
+          <p class="mt-1 text-2xl font-semibold text-gray-900">{{ t.count | number }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
+          <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Qty</p>
+          <p class="mt-1 text-2xl font-semibold text-gray-900">{{ t.qty | number }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
+          <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Tax Amount</p>
+          <p class="mt-1 text-2xl font-semibold text-gray-900">&#8377;{{ t.tax | number:'1.2-2' }}</p>
+        </div>
+        <div class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3">
+          <p class="text-xs font-medium text-indigo-600 uppercase tracking-wide">Total Amount</p>
+          <p class="mt-1 text-2xl font-semibold text-indigo-900">&#8377;{{ t.total | number:'1.2-2' }}</p>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto border border-gray-200 rounded-lg">
+        <table class="min-w-full text-sm border-collapse">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">SR#</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Return Date</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Customer</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">GST No</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">HSN CODE</th>
+              <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Gross Amount</th>
+              <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Discount Amount</th>
+              <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Tax Amount</th>
+              <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Total Amount</th>
+              <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Total Qty</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Doc#</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Doc. Date</th>
+              <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Reference No.</th>
+              @if (!statusFilter()) { <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">Status</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of pagedRows(); track r.id) {
+              <tr class="border-b last:border-b-0 hover:bg-gray-50">
+                <td class="px-3 py-2 whitespace-nowrap font-medium">{{ r.returnNo }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ r.returnDate }}</td>
+                <td class="px-3 py-2 min-w-[12rem]">{{ r.customer }}</td>
+                <td class="px-3 py-2 whitespace-nowrap font-mono text-xs">{{ r.gstNo }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ r.hsn }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ r.grossAmount | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ r.discountAmount | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ r.taxAmount | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums font-semibold">{{ r.totalAmount | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ r.totalQty }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ r.docNo }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ r.docDate }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ r.referenceNo }}</td>
+                @if (!statusFilter()) {
+                  <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-xs font-semibold" [class]="statusClass(r.status)">{{ r.status }}</span></td>
+                }
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="statusFilter() ? 13 : 14" class="px-3 py-8 text-center text-gray-500">No sales returns for the current filters.</td></tr>
+            }
+          </tbody>
+          @if (rows().length) {
+            <tfoot class="bg-gray-100 font-semibold">
+              <tr>
+                <td class="px-3 py-2" colspan="5">Grand Total</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ t.gross | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ t.discount | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ t.tax | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ t.total | number:'1.2-2' }}</td>
+                <td class="px-3 py-2 text-right tabular-nums">{{ t.qty }}</td>
+                <td class="px-3 py-2" [attr.colspan]="statusFilter() ? 3 : 4"></td>
+              </tr>
+            </tfoot>
+          }
+        </table>
+      </div>
+      <app-report-pagination [total]="rows().length" [page]="currentPage()" [pageSize]="pageSize()"
+                             (pageChange)="currentPage.set($event)" (pageSizeChange)="setPageSize($event)" />
+    }
+  </div>
+</div>

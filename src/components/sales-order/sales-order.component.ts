@@ -882,29 +882,49 @@ export class SalesOrderComponent implements OnInit, OnDestroy {
     Y += 18;
 
     // ── 2. PARTY INFO ──────────────────────────────────────────────────────
-    const boxH = 26, colW = CW / 3;
-
-    // Bill To
-    fr(ML, Y, colW - 1, boxH, GREY);
-    dr(ML, Y, colW - 1, boxH);
-    sf('bold', 7.5, DARK); txt('BILL TO', ML + 3, Y + 5);
-    hl(Y + 6.5, ML + 3, ML + colW - 4);
+    // Address lines are wrapped to the box width and the three boxes grow to
+    // the tallest one, so long addresses no longer run out of the box.
+    const colW = CW / 3, LINE = 3.6, PAD_TOP = 10;
+    const billCity = this.printBillCityPin, shipCity = this.printShipCityPin;
+    const billLines: string[] = [
+      client.billingAddress || '',
+      billCity ? `City: ${billCity}` : '',
+      client.state ? `State: ${client.state}` : '',
+      client.gstNo ? `GSTIN: ${client.gstNo}` : '',
+      client.mobile ? `Phone: ${client.mobile}` : '',
+    ].filter(Boolean);
+    const shipLines: string[] = [
+      client.shipToAddress || client.billingAddress || '',
+      shipCity ? `City: ${shipCity}` : '',
+      (client.shipToState || client.state) ? `State: ${client.shipToState || client.state}` : '',
+      client.gstNo ? `GSTIN: ${client.gstNo}` : '',
+    ].filter(Boolean);
     sf('normal', 7, BLACK);
-    txt(client.clientName,                 ML + 3, Y + 10);
-    txt(client.billingAddress,             ML + 3, Y + 14);
-    txt(`State: ${client.state}`,          ML + 3, Y + 18);
-    txt(`Phone: ${client.mobile}`,         ML + 3, Y + 22);
+    const wrap = (lines: string[], w: number): string[] => lines.flatMap(l => doc.splitTextToSize(l, w) as string[]);
+    const nameW = colW - 7;
+    const billWrapped = [...wrap([client.clientName], nameW), ...wrap(billLines, nameW)];
+    const shipWrapped = [...wrap([client.clientName], nameW), ...wrap(shipLines, nameW)];
+    const details: [string, string][] = [
+      ['Sales No:',   order.salesNo],
+      ['Date:',       this.printFormattedOrderDate],
+      ['Challan No:', order.salesNo],
+      ...(order.poNumber ? [['PO No:', order.poNumber] as [string, string]] : []),
+    ];
+    const boxH = Math.max(26, PAD_TOP + Math.max(billWrapped.length, shipWrapped.length, details.length + 1) * LINE + 3);
 
-    // Ship To
-    const sx = ML + colW + 1;
-    fr(sx, Y, colW - 1, boxH, GREY);
-    dr(sx, Y, colW - 1, boxH);
-    sf('bold', 7.5, DARK); txt('SHIP TO', sx + 3, Y + 5);
-    hl(Y + 6.5, sx + 3, sx + colW - 4);
-    sf('normal', 7, BLACK);
-    txt(client.clientName,                                    sx + 3, Y + 10);
-    txt(client.shipToAddress || client.billingAddress,        sx + 3, Y + 14);
-    txt(`State: ${client.shipToState || client.state}`,       sx + 3, Y + 18);
+    const drawParty = (x: number, w: number, title: string, lines: string[], nameCount: number) => {
+      fr(x, Y, w, boxH, GREY);
+      dr(x, Y, w, boxH);
+      sf('bold', 7.5, DARK); txt(title, x + 3, Y + 5);
+      hl(Y + 6.5, x + 3, x + w - 3);
+      lines.forEach((line, i) => {
+        sf(i < nameCount ? 'bold' : 'normal', 7, BLACK);
+        txt(line, x + 3, Y + PAD_TOP + i * LINE);
+      });
+    };
+    const nameLines = wrap([client.clientName], nameW).length;
+    drawParty(ML, colW - 1, 'BILL TO', billWrapped, nameLines);
+    drawParty(ML + colW + 1, colW - 1, 'SHIP TO', shipWrapped, nameLines);
 
     // Order Details
     const ox = ML + colW * 2 + 2, ow = CW - colW * 2 - 2;
@@ -912,14 +932,9 @@ export class SalesOrderComponent implements OnInit, OnDestroy {
     dr(ox, Y, ow, boxH);
     sf('bold', 7.5, DARK); txt('ORDER DETAILS', ox + 3, Y + 5);
     hl(Y + 6.5, ox + 3, ox + ow - 3);
-    const details: [string, string][] = [
-      ['Sales No:',   order.salesNo],
-      ['Date:',       this.printFormattedOrderDate],
-      ['Challan No:', order.salesNo],
-    ];
     details.forEach(([label, val], i) => {
       sf('bold',   7, [80,80,80]);   txt(label, ox + 3,      Y + 11 + i * 5);
-      sf('normal', 7, BLACK);        txt(val,   ox + ow - 3, Y + 11 + i * 5, { align: 'right' });
+      sf('normal', 7, BLACK);        txt(val || '', ox + ow - 3, Y + 11 + i * 5, { align: 'right' });
     });
     Y += boxH + 4;
 
@@ -1099,6 +1114,22 @@ export class SalesOrderComponent implements OnInit, OnDestroy {
     } finally {
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
+  }
+
+  /** "City - Pincode" for the print's Bill To block. */
+  get printBillCityPin(): string {
+    const c = this.clientForPrint();
+    return [c?.place, c?.zipCode].map(v => (v || '').trim()).filter(Boolean).join(' - ');
+  }
+
+  /** "City - Pincode" for Ship To — billing place/pincode when the client has no separate ship-to address. */
+  get printShipCityPin(): string {
+    const c = this.clientForPrint();
+    if (!c) return '';
+    const own = !!c.shipToAddress;
+    const place = own ? (c.shipToPlace || c.place) : c.place;
+    const zip = own ? (c.shipToZipCode || c.zipCode) : c.zipCode;
+    return [place, zip].map(v => (v || '').trim()).filter(Boolean).join(' - ');
   }
 
   get printFormattedOrderDate(): string {

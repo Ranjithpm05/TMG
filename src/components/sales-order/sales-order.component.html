@@ -999,7 +999,7 @@
     <div class="fixed inset-0 bg-gray-900 bg-opacity-75 flex justify-center items-center z-50 animate-fade-in">
       
       <!-- Modal Dialog -->
-      <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl m-4 flex flex-col" style="max-height: 90vh;">
+      <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl m-2 sm:m-4 flex flex-col" style="max-height: 90vh;">
         
         <!-- Modal Header -->
         <div class="flex justify-between items-center p-4 border-b no-print">
@@ -1011,10 +1011,10 @@
 
         <!-- Modal Body (Scrollable & Printable Content) -->
         <div class="overflow-y-auto print-area" id="invoice-content">
-           <div class="p-8">
+           <div class="p-4 sm:p-8">
             <!-- Header -->
             <div class="text-center border-b pb-4">
-              <h1 class="text-3xl font-bold text-gray-800">TMG CLOTHINGS</h1>
+              <h1 class="text-2xl sm:text-3xl font-bold text-gray-800">TMG CLOTHINGS</h1>
               <p class="text-sm text-gray-600">D.No: 33A/2, Serayampalayam, Vellandipatti Post, Coimbatore, Tamil Nadu, India, 641048</p>
               <p class="text-sm text-gray-600">+91 98422 11787</p>
             </div>
@@ -1026,20 +1026,33 @@
             </div>
 
             <!-- Consignee and Details -->
-            <div class="grid grid-cols-2 gap-8 border-t border-b py-4">
-              <div>
-                <p class="font-bold text-sm bg-gray-100 px-2 py-1 inline-block">Consignee</p>
-                <div class="mt-2 text-sm text-gray-700">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 border-t border-b py-4">
+              <div class="min-w-0">
+                <p class="font-bold text-sm bg-gray-100 px-2 py-1 inline-block">Bill To</p>
+                <div class="mt-2 text-sm text-gray-700 space-y-0.5 break-words">
                   <p class="font-bold text-base">{{ client.clientName }}</p>
-                  <p>{{ client.shipToAddress || client.billingAddress }}</p>
-                  <p>State: {{ client.shipToState || client.state }}</p>
-                  <p>Phone: {{ client.mobile }}</p>
+                  @if (client.billingAddress) { <p class="whitespace-pre-line">{{ client.billingAddress }}</p> }
+                  @if (printBillCityPin) { <p>City: {{ printBillCityPin }}</p> }
+                  @if (client.state) { <p>State: {{ client.state }}</p> }
+                  @if (client.gstNo) { <p>GSTIN: <span class="font-semibold">{{ client.gstNo }}</span></p> }
+                  @if (client.mobile) { <p>Phone: {{ client.mobile }}</p> }
                 </div>
               </div>
-              <div>
-                <p class="font-bold text-sm bg-gray-100 px-2 py-1 inline-block">Invoice Details</p>
-                <div class="mt-2 text-sm text-gray-700">
+              <div class="min-w-0">
+                <p class="font-bold text-sm bg-gray-100 px-2 py-1 inline-block">Ship To (Consignee)</p>
+                <div class="mt-2 text-sm text-gray-700 space-y-0.5 break-words">
+                  <p class="font-bold text-base">{{ client.clientName }}</p>
+                  @if (client.shipToAddress || client.billingAddress) { <p class="whitespace-pre-line">{{ client.shipToAddress || client.billingAddress }}</p> }
+                  @if (printShipCityPin) { <p>City: {{ printShipCityPin }}</p> }
+                  @if (client.shipToState || client.state) { <p>State: {{ client.shipToState || client.state }}</p> }
+                  @if (client.gstNo) { <p>GSTIN: <span class="font-semibold">{{ client.gstNo }}</span></p> }
+                </div>
+              </div>
+              <div class="min-w-0 sm:col-span-2 lg:col-span-1">
+                <p class="font-bold text-sm bg-gray-100 px-2 py-1 inline-block">Order Details</p>
+                <div class="mt-2 text-sm text-gray-700 space-y-0.5">
                    <p>Date: <span class="font-semibold">{{ printFormattedOrderDate }}</span></p>
+                   @if (order.poNumber) { <p>PO No: <span class="font-semibold">{{ order.poNumber }}</span></p> }
                 </div>
               </div>
             </div>

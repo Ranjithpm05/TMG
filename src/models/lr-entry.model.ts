@@ -1,9 +1,8 @@
 // LR Entry — the transporter's Lorry Receipt/Consignment Note issued for a
 // Packing List's dispatch (DC generation). Captured once at DC-generation
-// time (see PackingListComponent.generateAndPrintDC), then mapped to at
-// most one Invoice from the Invoice screen — the relationship is strictly
-// one LR Entry <-> one Invoice (enforced by LrEntryService.mapInvoiceToLrEntry),
-// so `invoiceIds`/`invoiceNos` below hold at most a single entry each.
+// time (see PackingListComponent.generateAndPrintDC), then mapped to one or
+// more Invoices from the Invoice screen — one LR Entry may cover many
+// invoices, each invoice has at most one LR Entry.
 export interface LrEntry {
   id?: string;
   lrNo: string;

@@ -1,4 +1,4 @@
-export type AppScreen = 'sales' | 'salesReturn' | 'clients' | 'designs' | 'transportMaster' | 'goodsInward' | 'inventory' | 'stockAdjustment' | 'pickList' | 'packingList' | 'users' | 'einvoice' | 'ewayBill' | 'salesReportProductWise1' | 'salesReportProductWise2' | 'salesOrderSupplyPendingReport' | 'pendingOrderCustomerWiseReport' | 'customerWiseReport' | 'agentWiseReport' | 'productWiseReport' | 'exceedOrderReport' | 'styleWiseReport' | 'styleCustomerWiseReport' | 'pickListWiseReport' | 'hsnGstWiseReport' | 'stockRequirementReport';
+export type AppScreen = 'sales' | 'salesReturn' | 'clients' | 'designs' | 'transportMaster' | 'goodsInward' | 'inventory' | 'stockAdjustment' | 'pickList' | 'packingList' | 'users' | 'einvoice' | 'ewayBill' | 'salesReportProductWise1' | 'salesReportProductWise2' | 'salesOrderSupplyPendingReport' | 'pendingOrderCustomerWiseReport' | 'customerWiseReport' | 'agentWiseReport' | 'productWiseReport' | 'exceedOrderReport' | 'styleWiseReport' | 'styleCustomerWiseReport' | 'pickListWiseReport' | 'hsnGstWiseReport' | 'stockRequirementReport' | 'stockReport' | 'salesReturnRegisterReport';
 
 export const ALL_SCREENS: { id: AppScreen, name: string }[] = [
   { id: 'sales',       name: 'Sales Order' },
@@ -27,6 +27,8 @@ export const ALL_SCREENS: { id: AppScreen, name: string }[] = [
   { id: 'pickListWiseReport', name: 'Report - Pick List Wise' },
   { id: 'hsnGstWiseReport', name: 'Report - HSN / GST Wise' },
   { id: 'stockRequirementReport', name: 'Report - Stock vs Pending Sales Orders' },
+  { id: 'stockReport', name: 'Report - Stock Report' },
+  { id: 'salesReturnRegisterReport', name: 'Report - Sales Return Register' },
 ];
 
 export interface UserGroup {

@@ -1,0 +1,186 @@
+<div class="animate-fade-in">
+  <div class="bg-white shadow-lg rounded-xl p-4 sm:p-8">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b pb-4 mb-6">
+      <div>
+        <h2 class="text-2xl sm:text-3xl font-bold text-gray-800">Stock Report</h2>
+        <p class="text-sm text-gray-500 mt-1">Current stock — design wise with sizes as columns, or item wise with MRP and cost value.</p>
+      </div>
+    </div>
+
+    <!-- Filters (apply instantly) -->
+    <div class="bg-white border border-gray-200 rounded-lg p-4 mb-4">
+      <div class="flex flex-wrap items-end gap-3">
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Format</label>
+          <div class="inline-flex rounded-md shadow-sm" role="group">
+            <button type="button" (click)="format.set('design')"
+                    [class]="'px-3 py-2 text-xs font-medium rounded-l-md border ' + (format() === 'design' ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50')">
+              Design wise (Sizes)
+            </button>
+            <button type="button" (click)="format.set('value')"
+                    [class]="'px-3 py-2 text-xs font-medium -ml-px rounded-r-md border ' + (format() === 'value' ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50')">
+              Stock Value
+            </button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Group</label>
+          <select [ngModel]="groupFilter()" (ngModelChange)="groupFilter.set($event)"
+                  class="block w-48 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+            <option value="">All Groups</option>
+            @for (g of groupOptions(); track g) { <option [value]="g">{{ g }}</option> }
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-600 mb-1">Search</label>
+          <input type="text" placeholder="EAN, design, shade, description..." [ngModel]="search()" (ngModelChange)="search.set($event)"
+                 class="block w-60 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+        </div>
+        <label class="inline-flex items-center gap-2 text-sm text-gray-700 self-center pt-4">
+          <input type="checkbox" [ngModel]="includeZero()" (ngModelChange)="includeZero.set($event)" class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+          Include zero stock items
+        </label>
+      </div>
+    </div>
+
+    <div class="flex flex-col sm:flex-row justify-end items-start sm:items-center gap-2 mb-4">
+      <button (click)="exportExcel()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">Export Excel</button>
+      <button (click)="exportPdf()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">Export PDF</button>
+      <button (click)="printReport()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">Print</button>
+    </div>
+    <p class="text-xs text-gray-500 mb-4">{{ filterSummary() }}</p>
+
+    <app-report-status [loading]="isLoading()" [error]="error()" label="Stock Report" (retry)="retry()" />
+
+    @if (!isLoading() && !error()) {
+      @if (format() === 'design') {
+        @let t = designTotals();
+        <div class="grid grid-cols-2 gap-3 mb-4 max-w-md">
+          <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Designs</p>
+            <p class="mt-1 text-2xl font-semibold text-gray-900">{{ t.designs | number }}</p>
+          </div>
+          <div class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3">
+            <p class="text-xs font-medium text-indigo-600 uppercase tracking-wide">Total Qty</p>
+            <p class="mt-1 text-2xl font-semibold text-indigo-900">{{ t.total | number }}</p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-gray-200 rounded-lg">
+          <table class="min-w-full text-sm border-collapse">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Group</th>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Description</th>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Design</th>
+                <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">Shade</th>
+                <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">SleeveType</th>
+                @for (s of sizeColumns(); track s) {
+                  <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">{{ s }}</th>
+                }
+                <th class="px-3 py-2 text-center font-semibold text-gray-900 border-b whitespace-nowrap">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of pagedDesignRows(); track r.key) {
+                <tr class="border-b last:border-b-0 hover:bg-gray-50">
+                  <td class="px-3 py-2 whitespace-nowrap">{{ r.group }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap">{{ r.description }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap font-medium">{{ r.styleNo }}</td>
+                  <td class="px-3 py-2 text-center whitespace-nowrap">{{ shade(r.color) }}</td>
+                  <td class="px-3 py-2 text-center whitespace-nowrap">{{ sleeveName(r.sleeveType) }}</td>
+                  @for (s of sizeColumns(); track s) {
+                    <td class="px-3 py-2 text-center tabular-nums" [class.text-rose-600]="(r.qtyBySize[s] ?? 0) < 0">{{ r.qtyBySize[s] ? r.qtyBySize[s] : '' }}</td>
+                  }
+                  <td class="px-3 py-2 text-center font-semibold tabular-nums">{{ r.total }}</td>
+                </tr>
+              } @empty {
+                <tr><td [attr.colspan]="6 + sizeColumns().length" class="px-3 py-8 text-center text-gray-500">No stock found for the current filters.</td></tr>
+              }
+            </tbody>
+            @if (designRows().length) {
+              <tfoot class="bg-gray-100 font-semibold">
+                <tr>
+                  <td class="px-3 py-2" colspan="5">Grand Total</td>
+                  @for (s of sizeColumns(); track s) {
+                    <td class="px-3 py-2 text-center tabular-nums">{{ t.bySize[s] || '' }}</td>
+                  }
+                  <td class="px-3 py-2 text-center tabular-nums">{{ t.total }}</td>
+                </tr>
+              </tfoot>
+            }
+          </table>
+        </div>
+        <app-report-pagination [total]="designRows().length" [page]="currentPage()" [pageSize]="pageSize()"
+                               (pageChange)="currentPage.set($event)" (pageSizeChange)="setPageSize($event)" />
+      } @else {
+        @let t = valueTotals();
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+          <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Items</p>
+            <p class="mt-1 text-2xl font-semibold text-gray-900">{{ t.items | number }}</p>
+          </div>
+          <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Stock Qty</p>
+            <p class="mt-1 text-2xl font-semibold text-gray-900">{{ t.qty | number }}</p>
+          </div>
+          <div class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3">
+            <p class="text-xs font-medium text-indigo-600 uppercase tracking-wide">Cost Amount</p>
+            <p class="mt-1 text-2xl font-semibold text-indigo-900">&#8377;{{ t.amount | number:'1.2-2' }}</p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-gray-200 rounded-lg">
+          <table class="min-w-full text-sm border-collapse">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">EAN</th>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Group</th>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Fabric Description</th>
+                <th class="px-3 py-2 text-left font-semibold text-gray-700 border-b whitespace-nowrap">Styleno</th>
+                <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">Color</th>
+                <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">Sleevetype</th>
+                <th class="px-3 py-2 text-center font-semibold text-gray-700 border-b whitespace-nowrap">Size</th>
+                <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Stock Qty</th>
+                <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">MRP</th>
+                <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Cost Price</th>
+                <th class="px-3 py-2 text-right font-semibold text-gray-700 border-b whitespace-nowrap">Cost Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of pagedValueRows(); track r.key) {
+                <tr class="border-b last:border-b-0 hover:bg-gray-50">
+                  <td class="px-3 py-2 whitespace-nowrap font-mono text-xs">{{ r.barcode }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap">{{ r.group }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap">{{ r.description }}</td>
+                  <td class="px-3 py-2 whitespace-nowrap font-medium">{{ r.styleNo }}</td>
+                  <td class="px-3 py-2 text-center whitespace-nowrap">{{ shade(r.color) }}</td>
+                  <td class="px-3 py-2 text-center whitespace-nowrap">{{ sleeveCode(r.sleeveType) }}</td>
+                  <td class="px-3 py-2 text-center whitespace-nowrap">{{ r.size }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums" [class.text-rose-600]="r.stockQty < 0">{{ r.stockQty }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ r.mrp | number:'1.0-2' }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums" [class.text-amber-600]="!r.costPrice">{{ r.costPrice | number:'1.0-2' }}</td>
+                  <td class="px-3 py-2 text-right tabular-nums font-medium">{{ r.costAmount | number:'1.2-2' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="11" class="px-3 py-8 text-center text-gray-500">No stock found for the current filters.</td></tr>
+              }
+            </tbody>
+            @if (valueRows().length) {
+              <tfoot class="bg-gray-100 font-semibold">
+                <tr>
+                  <td class="px-3 py-2" colspan="7">Grand Total</td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ t.qty }}</td>
+                  <td class="px-3 py-2" colspan="2"></td>
+                  <td class="px-3 py-2 text-right tabular-nums">{{ t.amount | number:'1.2-2' }}</td>
+                </tr>
+              </tfoot>
+            }
+          </table>
+        </div>
+        <app-report-pagination [total]="valueRows().length" [page]="currentPage()" [pageSize]="pageSize()"
+                               (pageChange)="currentPage.set($event)" (pageSizeChange)="setPageSize($event)" />
+      }
+    }
+  </div>
+</div>
