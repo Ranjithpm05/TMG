@@ -1119,7 +1119,8 @@ export class SalesOrderComponent implements OnInit, OnDestroy {
   /** "City - Pincode" for the print's Bill To block. */
   get printBillCityPin(): string {
     const c = this.clientForPrint();
-    return [c?.place, c?.zipCode].map(v => (v || '').trim()).filter(Boolean).join(' - ');
+    // String(): imported clients store zipCode as a number — .trim() on it threw and blanked the whole preview.
+    return [c?.place, c?.zipCode].map(v => String(v ?? '').trim()).filter(Boolean).join(' - ');
   }
 
   /** "City - Pincode" for Ship To — billing place/pincode when the client has no separate ship-to address. */
@@ -1129,7 +1130,7 @@ export class SalesOrderComponent implements OnInit, OnDestroy {
     const own = !!c.shipToAddress;
     const place = own ? (c.shipToPlace || c.place) : c.place;
     const zip = own ? (c.shipToZipCode || c.zipCode) : c.zipCode;
-    return [place, zip].map(v => (v || '').trim()).filter(Boolean).join(' - ');
+    return [place, zip].map(v => String(v ?? '').trim()).filter(Boolean).join(' - ');
   }
 
   get printFormattedOrderDate(): string {
