@@ -1333,6 +1333,7 @@ export class PackingListService {
     transportId?: string,
     transportAddress?: string,
     transportGstNo?: string,
+    noTransport = false,
   ): Promise<void> {
     const packingListRef = doc(this.firestore, `packingLists/${packingListId}`);
     await updateDoc(packingListRef, this.stripUndefined({
@@ -1341,6 +1342,7 @@ export class PackingListService {
       transportId: transportId || null,
       transportAddress: transportAddress || null,
       transportGstNo: transportGstNo || null,
+      noTransport,
       updatedAt: serverTimestamp(),
     }));
     this.invalidateCache();
@@ -1702,6 +1704,7 @@ export class PackingListService {
       transportId: raw?.transportId ? String(raw.transportId) : undefined,
       transportAddress: raw?.transportAddress ? String(raw.transportAddress) : undefined,
       transportGstNo: raw?.transportGstNo ? String(raw.transportGstNo) : undefined,
+      noTransport: raw?.noTransport === true,
       qcVerifiedAt: raw?.qcVerifiedAt,
       stockDeducted: raw?.stockDeducted === true,
       remarks: raw?.remarks,

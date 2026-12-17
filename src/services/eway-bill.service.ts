@@ -29,7 +29,8 @@ export class EwayBillService {
   // comes from the live Client Master record — read directly because
   // syncClientFromMaster() is skipped once an IRN exists. The transporter is
   // matched from Transport Master — first by the exact record the invoice/DC
-  // already used (transportId), falling back to a name match.
+  // already used (transportId), falling back to a name match, then (invoice
+  // has no transport) to the one mapped to the client in Client Master.
   async buildDefaultTransportDetails(
     invoice: Invoice | null,
     transports: Transport[]
@@ -38,7 +39,11 @@ export class EwayBillService {
       ? await this.clientService.getClientForDC(invoice.clientId, invoice.clientName).catch(() => null)
       : null;
     const destination = invoice?.clientShipToPlace || invoice?.clientPlace || invoice?.destination || '';
-    const matched = this.findTransportForInvoice(invoice, transports);
+    // An invoice without any transport starts from the client's mapped one.
+    const matched = this.findTransportForInvoice(invoice, transports)
+      ?? (client?.transportId && !invoice?.transport && !invoice?.transportId
+        ? transports.find((t) => t.id === client.transportId && t.status === 'Active')
+        : undefined);
     return {
       transportId: matched?.id || '',
       form: {

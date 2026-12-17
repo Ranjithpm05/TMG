@@ -15,6 +15,7 @@ import {
 } from '@angular/fire/firestore';
 import { getDoc, getDocs } from './firestore-reads';
 
+import type { Client } from '../models/client.model';
 import type { Transport } from '../models/transport.model';
 import { Observable } from 'rxjs';
 import { PersistentCollectionCache } from './persistent-cache.util';
@@ -68,6 +69,15 @@ export class TransportService {
     const snap = await getDoc(doc(this.firestore, `transports/${transportId}`));
     if (!snap.exists()) return null;
     return this.normalizeTransport({ id: snap.id, ...snap.data() });
+  }
+
+  // The client's mapped default transport, or null when none is mapped, it was
+  // deleted/made Inactive, or it can't be read (a default is never worth
+  // blocking the screen for).
+  async getDefaultTransportOnce(client: Client | null): Promise<Transport | null> {
+    if (!client?.transportId) return null;
+    const transport = await this.getTransportByIdOnce(client.transportId).catch(() => null);
+    return transport?.status === 'Active' ? transport : null;
   }
 
   async getTransportByNameOnce(transportName: string): Promise<Transport | null> {

@@ -125,6 +125,9 @@ export interface PackingList {
   transportId?: string;
   transportAddress?: string;
   transportGstNo?: string;
+  // The user removed the client's default transport for this dispatch
+  // (self/door delivery) — don't fill it in again on reopening.
+  noTransport?: boolean;
   qcVerifiedAt?: any;
   stockDeducted?: boolean;
   remarks?: string;

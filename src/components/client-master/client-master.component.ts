@@ -2,13 +2,15 @@ import { Component, ChangeDetectionStrategy, signal, inject, OnInit, computed, e
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Client } from '../../models/client.model';
+import { Transport } from '../../models/transport.model';
 import { ClientService } from '../../services/client.service';
+import { TransportService } from '../../services/transport.service';
 import { INDIA_STATE_CODES } from '../../models/einvoice.model';
 import Swal from 'sweetalert2';
 
-const EXCEL_HEADERS = ['ClientName', 'ClientShortName', 'ClientType', 'AgentName', 'BillingAddress', 'ZipCode', 'Place', 'State', 'Country', 'ShipToAddress', 'ShipToZipCode', 'ShipToPlace', 'ShipToState', 'ShipToCountry', 'DistanceKM', 'GSTNo', 'Mobile', 'ContactPerson', 'MarginPct', 'DiscountPct', 'Status'];
+const EXCEL_HEADERS = ['ClientName', 'ClientShortName', 'ClientType', 'AgentName', 'BillingAddress', 'ZipCode', 'Place', 'State', 'Country', 'ShipToAddress', 'ShipToZipCode', 'ShipToPlace', 'ShipToState', 'ShipToCountry', 'DistanceKM', 'TransportName', 'GSTNo', 'Mobile', 'ContactPerson', 'MarginPct', 'DiscountPct', 'Status'];
 const REQUIRED_HEADERS = ['ClientName', 'ClientType'];
-const EXPORT_HEADERS = ['ID', 'ClientName', 'ClientShortName', 'ClientCode', 'ClientType', 'AgentName', 'BillingAddress', 'ZipCode', 'Place', 'State', 'Country', 'ShipToAddress', 'ShipToZipCode', 'ShipToPlace', 'ShipToState', 'ShipToCountry', 'DistanceKM', 'GSTNo', 'Mobile', 'ContactPerson', 'MarginPct', 'DiscountPct', 'Status', 'CreatedAt', 'UpdatedAt'];
+const EXPORT_HEADERS = ['ID', 'ClientName', 'ClientShortName', 'ClientCode', 'ClientType', 'AgentName', 'BillingAddress', 'ZipCode', 'Place', 'State', 'Country', 'ShipToAddress', 'ShipToZipCode', 'ShipToPlace', 'ShipToState', 'ShipToCountry', 'DistanceKM', 'TransportName', 'GSTNo', 'Mobile', 'ContactPerson', 'MarginPct', 'DiscountPct', 'Status', 'CreatedAt', 'UpdatedAt'];
 
 type ViewMode = 'list' | 'form';
 
@@ -28,6 +30,7 @@ const EMPTY_CLIENT: Omit<Client, 'id' | 'clientCode'> = {
   shipToPlace: '',
   shipToSameAsBilling: true,
   distanceKm: 0,
+  transportId: '',
   gstNo: '',
   mobile: '',
   contactPerson: '',
@@ -45,6 +48,7 @@ const EMPTY_CLIENT: Omit<Client, 'id' | 'clientCode'> = {
 })
 export class ClientMasterComponent implements OnInit {
   private clientService = inject(ClientService);
+  private transportService = inject(TransportService);
 
   // Constrains the State/Ship To State dropdowns to names GST tax-type
   // resolution (gst-state.util.ts) actually recognizes — a free-text field
@@ -53,6 +57,8 @@ export class ClientMasterComponent implements OnInit {
   indiaStateNames = INDIA_STATE_CODES.map((s) => s.name);
 
   clients = signal<Client[]>([]);
+  transports = signal<Transport[]>([]);
+  private transportsById = computed(() => new Map(this.transports().map((t) => [t.id, t])));
   mode = signal<ViewMode>('list');
   
   editableClient = signal<Client | Omit<Client, 'id' | 'clientCode'>>(EMPTY_CLIENT);
@@ -78,6 +84,7 @@ export class ClientMasterComponent implements OnInit {
       this.safeLower(client.mobile).includes(term) ||
       this.safeLower(client.gstNo).includes(term) ||
       this.safeLower(client.place).includes(term) ||
+      this.safeLower(this.mappedTransport(client)?.transportName).includes(term) ||
       this.safeLower(client.state).includes(term)
     );
   });
@@ -108,6 +115,18 @@ export class ClientMasterComponent implements OnInit {
 
   ngOnInit() {
     this.loadClients();
+    this.transportService.getTransports().subscribe((data) => this.transports.set(data));
+  }
+
+  mappedTransport(client: { transportId?: string }): Transport | undefined {
+    return client.transportId ? this.transportsById().get(client.transportId) : undefined;
+  }
+
+  // Active transports, plus the one already mapped even if since made Inactive.
+  transportOptions(client: { transportId?: string }): Transport[] {
+    return this.transports()
+      .filter((t) => t.status === 'Active' || t.id === client.transportId)
+      .sort((a, b) => a.transportName.localeCompare(b.transportName));
   }
 
   loadClients() {
@@ -123,7 +142,7 @@ export class ClientMasterComponent implements OnInit {
   }
 
   showEditForm(client: Client) {
-    this.editableClient.set({ ...client }); // Create a copy to avoid mutating the original object in the list
+    this.editableClient.set({ ...client, transportId: client.transportId ?? '' }); // Create a copy to avoid mutating the original object in the list
     this.mode.set('form');
   }
 
@@ -247,8 +266,8 @@ export class ClientMasterComponent implements OnInit {
       const XLSX = await import('xlsx');
       const rows = [
         EXCEL_HEADERS,
-        ['Acme Garments', 'Acme', 'Direct', '', '123 Market Street', '400001', 'Mumbai', 'Maharashtra', 'India', '123 Market Street', '400001', 'Mumbai', 'Maharashtra', 'India', '850', '27AAAAA0000A1Z5', '9876543210', 'John Doe', '10', '5', 'Active'],
-        ['Best Traders', 'Best', 'Agent', 'Agent Rahul', '45 MG Road', '560001', 'Bengaluru', 'Karnataka', 'India', '78 Warehouse Lane', '560002', 'Bengaluru', 'Karnataka', 'India', '380', '29BBBBB1111B1Z6', '9123456780', 'Jane Smith', '12', '0', 'Active'],
+        ['Acme Garments', 'Acme', 'Direct', '', '123 Market Street', '400001', 'Mumbai', 'Maharashtra', 'India', '123 Market Street', '400001', 'Mumbai', 'Maharashtra', 'India', '850', '', '27AAAAA0000A1Z5', '9876543210', 'John Doe', '10', '5', 'Active'],
+        ['Best Traders', 'Best', 'Agent', 'Agent Rahul', '45 MG Road', '560001', 'Bengaluru', 'Karnataka', 'India', '78 Warehouse Lane', '560002', 'Bengaluru', 'Karnataka', 'India', '380', '', '29BBBBB1111B1Z6', '9123456780', 'Jane Smith', '12', '0', 'Active'],
       ];
       const ws = XLSX.utils.aoa_to_sheet(rows);
       ws['!cols'] = EXCEL_HEADERS.map(() => ({ wch: 18 }));
@@ -290,6 +309,7 @@ export class ClientMasterComponent implements OnInit {
           client.shipToState ?? '',
           client.shipToCountry ?? '',
           client.distanceKm ?? 0,
+          this.mappedTransport(client)?.transportName ?? '',
           client.gstNo ?? '',
           client.mobile ?? '',
           client.contactPerson ?? '',
@@ -417,7 +437,8 @@ export class ClientMasterComponent implements OnInit {
     const iType = col('ClientType'), iAgent = col('AgentName'), iAddress = col('BillingAddress');
     const iZip = col('ZipCode'), iPlace = col('Place'), iState = col('State'), iCountry = col('Country');
     const iShipAddress = col('ShipToAddress'), iShipZip = col('ShipToZipCode'), iShipPlace = col('ShipToPlace'), iShipState = col('ShipToState'), iShipCountry = col('ShipToCountry');
-    const iDistance = col('DistanceKM');
+    const iDistance = col('DistanceKM'), iTransport = col('TransportName');
+    const transportByName = new Map(this.transports().filter(t => t.status === 'Active').map(t => [this.safeLower(t.transportName).trim(), t.id]));
     const iGst = col('GSTNo'), iMobile = col('Mobile'), iContact = col('ContactPerson'), iStatus = col('Status');
     const iMargin = col('MarginPct'), iDiscount = col('DiscountPct');
 
@@ -466,6 +487,14 @@ export class ClientMasterComponent implements OnInit {
         else { errors.push(`Row ${rowNum}: Status must be 'Active' or 'Inactive' (got '${statusRaw}').`); continue; }
       }
 
+      // Optional — must match an Active Transport Master name when given.
+      const transportName = iTransport >= 0 ? String(row[iTransport] ?? '').trim() : '';
+      const transportId = transportName ? transportByName.get(transportName.toLowerCase()) : '';
+      if (transportId === undefined) {
+        errors.push(`Row ${rowNum}: Transport "${transportName}" was not found in Transport Master (Active).`);
+        continue;
+      }
+
       seenNamesInFile.add(nameKey);
       if (gstKey) seenGstInFile.add(gstKey);
 
@@ -498,6 +527,7 @@ export class ClientMasterComponent implements OnInit {
         shipToCountry,
         shipToSameAsBilling: iShipAddress < 0,
         distanceKm: iDistance >= 0 ? Math.max(0, Math.round(Number(row[iDistance]) || 0)) : 0,
+        transportId,
         gstNo,
         mobile: iMobile >= 0 ? String(row[iMobile] ?? '').trim() : '',
         contactPerson: iContact >= 0 ? String(row[iContact] ?? '').trim() : '',

@@ -114,6 +114,7 @@ export class ClientService {
       shipToCountry: raw?.shipToCountry ? String(raw.shipToCountry) : (raw?.country ? String(raw.country) : undefined),
       shipToSameAsBilling: raw?.shipToSameAsBilling !== undefined ? !!raw.shipToSameAsBilling : !raw?.shipToAddress,
       distanceKm: Math.max(0, Math.round(Number(raw?.distanceKm) || 0)),
+      transportId: raw?.transportId ? String(raw.transportId) : undefined,
       gstNo: String(raw?.gstNo ?? raw?.gst_no ?? raw?.gstin ?? raw?.gstNumber ?? ''),
       mobile: String(raw?.mobile ?? raw?.phone ?? raw?.mobileNo ?? raw?.contact ?? ''),
       contactPerson: raw?.contactPerson ? String(raw.contactPerson) : undefined,

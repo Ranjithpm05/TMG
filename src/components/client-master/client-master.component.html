@@ -44,6 +44,7 @@
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Client Name</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Contact</th>
+                      <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Transport</th>
                       <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                       <th class="relative px-6 py-3"><span class="sr-only">Actions</span></th>
                   </tr>
@@ -60,6 +61,7 @@
                           <div class="text-sm text-gray-900">{{ client.contactPerson }}</div>
                           <div class="text-sm text-gray-500">{{ client.mobile }}</div>
                       </td>
+                      <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{{ mappedTransport(client)?.transportName || '-' }}</td>
                       <td class="px-6 py-4 whitespace-nowrap">
                           <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full" [class]="client.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'">
                               {{ client.status }}
@@ -189,6 +191,19 @@
             <div>
               <label for="distanceKm" class="block text-sm font-medium text-gray-700">Distance (KM)</label>
               <input type="number" min="0" max="4000" step="1" name="distanceKm" [(ngModel)]="client.distanceKm" id="distanceKm" placeholder="Pre-filled as the distance on E-Way Bills" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+            </div>
+            <div>
+              <label for="transportId" class="block text-sm font-medium text-gray-700">Default Transport</label>
+              <select id="transportId" name="transportId" [(ngModel)]="client.transportId" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md">
+                <option value="">-- No default transport --</option>
+                @for (t of transportOptions(client); track t.id) {
+                  <option [value]="t.id">{{ t.transportName }}{{ t.status === 'Inactive' ? ' (Inactive)' : '' }}</option>
+                }
+              </select>
+              @if (mappedTransport(client); as t) {
+                <p class="mt-1 text-xs text-gray-500">GST No: {{ t.gstNo || '-' }} · {{ t.transportAddress || 'No address' }}</p>
+              }
+              <p class="mt-1 text-xs text-gray-500">Selected automatically on this client's Packing Lists; it can be changed there for each dispatch.</p>
             </div>
           </div>
           <div class="space-y-4 p-4 border rounded-lg md:col-span-2">

@@ -27,6 +27,11 @@ export interface Client {
   // E-Way Bill Distance. 0 lets the portal calculate it from the PIN codes.
   distanceKm?: number;
 
+  // Transport Master record normally used for this client — the default
+  // transport on its Packing Lists (and so DC/Invoice/E-Way Bill). The user can
+  // still pick another one per dispatch.
+  transportId?: string;
+
   gstNo?: string;
   mobile?: string;
   contactPerson?: string;

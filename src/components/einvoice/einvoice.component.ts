@@ -590,7 +590,7 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
     } catch { return ''; }
   }
 
-  openTransportModal(): void {
+  async openTransportModal(): Promise<void> {
     const invoice = this.selectedInvoice();
     if (!invoice) return;
     this.transportForm.set({
@@ -606,6 +606,16 @@ export class EInvoiceComponent implements OnInit, OnDestroy {
       destination: invoice.destination || '',
     });
     this.showTransportModal.set(true);
+
+    // No transport on the invoice yet: pre-select the one mapped to the client
+    // in Client Master (saved only when the user clicks Save).
+    if (invoice.transport || invoice.transportId || !invoice.clientId) return;
+    const client = await this.clientService.getClientByIdOnce(invoice.clientId).catch(() => null);
+    const form = this.transportForm();
+    if (client?.transportId && this.showTransportModal() && this.selectedInvoice()?.id === invoice.id
+      && !form.transport && !form.transportId && this.transports().some((t) => t.id === client.transportId)) {
+      this.onTransportSelected(client.transportId);
+    }
   }
 
   closeTransportModal(): void {

@@ -271,6 +271,8 @@ export class PackingListComponent implements OnInit, OnDestroy {
   transportId = signal('');
   transportAddress = signal('');
   transportGstNo = signal('');
+  // True once the user picks "-- Select --" over a transport (self/door delivery).
+  transportCleared = signal(false);
   isSavingDispatchInfo = signal(false);
 
   packingInProgress = signal<string[]>([]);
@@ -925,6 +927,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
     this.transport.set(selected?.transportName ?? '');
     this.transportAddress.set(selected?.transportAddress ?? '');
     this.transportGstNo.set(selected?.gstNo ?? '');
+    this.transportCleared.set(!selected);
   }
 
   ngOnDestroy() {
@@ -980,6 +983,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
     this.transportId.set('');
     this.transportAddress.set('');
     this.transportGstNo.set('');
+    this.transportCleared.set(false);
     this.packingInProgress.set([]);
     this.activeBoxNo.set('');
     this.boxInput.set('');
@@ -1588,6 +1592,24 @@ export class PackingListComponent implements OnInit, OnDestroy {
 
   // ─── Open / Start packing ──────────────────────────────────────────────────
 
+  // Dispatch Info for a Packing List being opened: what was saved on it, else
+  // the client's Agent / mapped transport from Client Master. No transport
+  // default once a DC exists — that dispatch already went out without one.
+  private async loadDispatchInfo(packingList: PackingList): Promise<void> {
+    const needsTransport = !packingList.transport && !packingList.transportId
+      && !packingList.noTransport && !(packingList.dcGeneratedKeys ?? []).length;
+    const client = packingList.clientId && (!packingList.agentName || needsTransport)
+      ? await this.clientService.getClientByIdOnce(packingList.clientId).catch(() => null)
+      : null;
+    const fallback = needsTransport ? await this.transportService.getDefaultTransportOnce(client) : null;
+    this.agentName.set(packingList.agentName || client?.agentName || '');
+    this.transport.set(packingList.transport || fallback?.transportName || '');
+    this.transportId.set(packingList.transportId || fallback?.id || '');
+    this.transportAddress.set(packingList.transportAddress || fallback?.transportAddress || '');
+    this.transportGstNo.set(packingList.transportGstNo || fallback?.gstNo || '');
+    this.transportCleared.set(packingList.noTransport === true);
+  }
+
   async openView(packingList: PackingList) {
     if (!packingList.id) return;
     const [fresh, lines] = await Promise.all([
@@ -1595,18 +1617,12 @@ export class PackingListComponent implements OnInit, OnDestroy {
       this.packingListService.getPackingListLinesOnce(packingList.id),
     ]);
     const loaded = fresh ?? packingList;
+    // Re-opened after a line edit: keep the Dispatch Info on screen, which may
+    // hold a transport the user picked but hasn't saved yet.
+    const alreadyOpen = this.viewPackingList()?.id === loaded.id;
     this.viewPackingList.set(loaded);
     this.viewLines.set(lines);
-    let agentName = loaded.agentName ?? '';
-    if (!agentName && loaded.clientId) {
-      const client = await this.clientService.getClientByIdOnce(loaded.clientId);
-      agentName = client?.agentName ?? '';
-    }
-    this.agentName.set(agentName);
-    this.transport.set(loaded.transport ?? '');
-    this.transportId.set(loaded.transportId ?? '');
-    this.transportAddress.set(loaded.transportAddress ?? '');
-    this.transportGstNo.set(loaded.transportGstNo ?? '');
+    if (!alreadyOpen) await this.loadDispatchInfo(loaded);
     this.mode.set('view');
   }
 
@@ -1622,16 +1638,7 @@ export class PackingListComponent implements OnInit, OnDestroy {
 
     this.liveMrpByBarcode.set(await this.designService.getMrpByBarcodeMap());
 
-    let agentName = loaded.agentName ?? '';
-    if (!agentName && loaded.clientId) {
-      const client = await this.clientService.getClientByIdOnce(loaded.clientId);
-      agentName = client?.agentName ?? '';
-    }
-    this.agentName.set(agentName);
-    this.transport.set(loaded.transport ?? '');
-    this.transportId.set(loaded.transportId ?? '');
-    this.transportAddress.set(loaded.transportAddress ?? '');
-    this.transportGstNo.set(loaded.transportGstNo ?? '');
+    await this.loadDispatchInfo(loaded);
     this.mode.set('live-pack');
     this.packFeedback.set('idle');
     this.barcodeInput.set('');
@@ -3437,13 +3444,14 @@ export class PackingListComponent implements OnInit, OnDestroy {
     const transportId = this.transportId().trim();
     const transportAddress = this.transportAddress().trim();
     const transportGstNo = this.transportGstNo().trim();
+    const noTransport = !transport && this.transportCleared();
     this.isSavingDispatchInfo.set(true);
     try {
-      await this.packingListService.updateDispatchInfo(packingList.id, agentName, transport, transportId, transportAddress, transportGstNo);
+      await this.packingListService.updateDispatchInfo(packingList.id, agentName, transport, transportId, transportAddress, transportGstNo, noTransport);
       const currentList = this.viewPackingList();
       const currentLive = this.livePackingList();
-      if (currentList?.id === packingList.id) this.viewPackingList.update((p) => p ? { ...p, agentName, transport, transportId, transportAddress, transportGstNo } : p);
-      if (currentLive?.id === packingList.id) this.livePackingList.update((p) => p ? { ...p, agentName, transport, transportId, transportAddress, transportGstNo } : p);
+      if (currentList?.id === packingList.id) this.viewPackingList.update((p) => p ? { ...p, agentName, transport, transportId, transportAddress, transportGstNo, noTransport } : p);
+      if (currentLive?.id === packingList.id) this.livePackingList.update((p) => p ? { ...p, agentName, transport, transportId, transportAddress, transportGstNo, noTransport } : p);
       await Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Dispatch info saved', timer: 1400, showConfirmButton: false });
     } catch {
       await Swal.fire({ icon: 'error', title: 'Save Failed', text: 'Unable to save dispatch information.' });
@@ -3565,8 +3573,9 @@ export class PackingListComponent implements OnInit, OnDestroy {
         const transportAddress = this.transportAddress().trim();
         const transportGstNo = this.transportGstNo().trim();
 
-        if (agentName || transport) {
-          await this.packingListService.updateDispatchInfo(packingList.id!, agentName, transport, transportId, transportAddress, transportGstNo);
+        const noTransport = !transport && this.transportCleared();
+        if (agentName || transport || noTransport) {
+          await this.packingListService.updateDispatchInfo(packingList.id!, agentName, transport, transportId, transportAddress, transportGstNo, noTransport);
         }
 
         // A Packing List always belongs to exactly one customer (generation
