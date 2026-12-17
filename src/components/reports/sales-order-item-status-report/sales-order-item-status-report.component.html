@@ -1,0 +1,146 @@
+<div class="animate-fade-in">
+  <div class="bg-white shadow-lg rounded-xl p-6 sm:p-8">
+    <div class="border-b pb-4 mb-6">
+      <h2 class="text-2xl sm:text-3xl font-bold text-gray-800">{{ reportTitle }}</h2>
+      <p class="text-sm text-gray-500 mt-1">Every item on each Sales Order: how much is ordered, picked, dispatched and still pending.</p>
+    </div>
+
+    <app-report-filter-bar />
+
+    <!-- Report-specific filters (apply instantly, no reload) -->
+    <div class="bg-white border border-gray-200 rounded-lg p-4 mb-4 flex flex-wrap items-end gap-3">
+      <div>
+        <label for="itemStatusOrderSearch" class="block text-xs font-medium text-gray-600 mb-1">Sales Order / PO No</label>
+        <input id="itemStatusOrderSearch" type="text" placeholder="Search order or PO no..." [ngModel]="orderSearch()" (ngModelChange)="orderSearch.set($event)"
+               class="block w-52 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+      </div>
+      <div>
+        <label for="itemStatusFilter" class="block text-xs font-medium text-gray-600 mb-1">Item Status</label>
+        <select id="itemStatusFilter" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)"
+                class="block w-56 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+          <option value="">All Item Status</option>
+          @for (status of itemStatuses; track status) {
+            <option [value]="status">{{ status }} ({{ statusCounts()[status] }})</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label for="itemStatusRowLevel" class="block text-xs font-medium text-gray-600 mb-1">Show</label>
+        <select id="itemStatusRowLevel" [ngModel]="rowLevel()" (ngModelChange)="rowLevel.set($event)"
+                class="block w-44 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500">
+          <option value="item">One row per item</option>
+          <option value="size">One row per size</option>
+        </select>
+      </div>
+      @if (orderSearch() || statusFilter()) {
+        <button (click)="clearLocalFilters()" class="px-3 py-2 text-xs font-medium rounded-md bg-white border border-gray-300 hover:bg-gray-100 text-gray-600">Clear</button>
+      }
+    </div>
+
+    <div class="flex flex-col sm:flex-row justify-end items-start sm:items-center gap-2 mb-4">
+      <button (click)="exportExcel()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+        Export Excel
+      </button>
+      <button (click)="exportPdf()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+        Export PDF
+      </button>
+      <button (click)="printReport()" [disabled]="isLoading()" class="inline-flex items-center px-3 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
+        Print
+      </button>
+    </div>
+    <p class="text-xs text-gray-500 mb-4">{{ filterSummary() }}</p>
+
+    <app-report-status [loading]="isLoading()" [error]="error()" label="Sales Order Item-wise Status" (retry)="retry()" />
+
+    @if (!isLoading() && !error()) {
+      <app-report-summary-cards
+        [orderQty]="grandTotal().orderQty"
+        [pickedQty]="grandTotal().pickedQty"
+        [dispatchedQty]="grandTotal().dispatchedQty"
+        [extraQty]="grandTotal().extraQty"
+        [pendingQty]="grandTotal().pendingQty"
+      />
+
+      @if (rows().length > 0) {
+        <div class="overflow-x-auto border border-gray-200 rounded-lg">
+        <table class="min-w-full text-sm whitespace-nowrap">
+          <thead class="bg-gray-800 text-white">
+            <tr>
+              <th class="px-3 py-3 text-center font-medium">#</th>
+              <th class="px-3 py-3 text-left font-medium">Sales Order No</th>
+              <th class="px-3 py-3 text-left font-medium">SO Date</th>
+              <th class="px-3 py-3 text-left font-medium">PO No</th>
+              <th class="px-3 py-3 text-left font-medium">Delivery Date</th>
+              <th class="px-3 py-3 text-left font-medium">Customer</th>
+              <th class="px-3 py-3 text-left font-medium">Agent</th>
+              <th class="px-3 py-3 text-left font-medium">Style No</th>
+              <th class="px-3 py-3 text-left font-medium">Product</th>
+              <th class="px-3 py-3 text-left font-medium">Color</th>
+              <th class="px-3 py-3 text-left font-medium">Sleeve</th>
+              <th class="px-3 py-3 text-left font-medium">{{ sizeHeader() }}</th>
+              <th class="px-3 py-3 text-center font-medium">Order Qty</th>
+              <th class="px-3 py-3 text-center font-medium">Picked Qty</th>
+              <th class="px-3 py-3 text-center font-medium">Dispatched Qty</th>
+              <th class="px-3 py-3 text-center font-medium">Extra Qty</th>
+              <th class="px-3 py-3 text-center font-medium">Pending Qty</th>
+              <th class="px-3 py-3 text-left font-medium">Last DC No</th>
+              <th class="px-3 py-3 text-left font-medium">Last DC Date</th>
+              <th class="px-3 py-3 text-center font-medium">Item Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 text-gray-700">
+            @for (row of pagedRows(); track row.key; let i = $index) {
+              <tr class="hover:bg-gray-50">
+                <td class="px-3 py-2 text-center text-gray-500">{{ (currentPage() - 1) * pageSize() + i + 1 }}</td>
+                <td class="px-3 py-2 font-medium text-gray-900">{{ row.salesNo }}</td>
+                <td class="px-3 py-2">{{ formatDate(row.orderDate) }}</td>
+                <td class="px-3 py-2">{{ row.poNumber || '-' }}</td>
+                <td class="px-3 py-2">{{ formatDate(row.deliveryDate) }}</td>
+                <td class="px-3 py-2">{{ row.clientName }}</td>
+                <td class="px-3 py-2">{{ row.agentName }}</td>
+                <td class="px-3 py-2">{{ row.styleNo }}</td>
+                <td class="px-3 py-2">{{ row.group }}</td>
+                <td class="px-3 py-2">{{ row.color || '-' }}</td>
+                <td class="px-3 py-2">{{ row.sleeveType || '-' }}</td>
+                <td class="px-3 py-2">{{ row.sizeText }}</td>
+                <td class="px-3 py-2 text-center">{{ row.orderQty }}</td>
+                <td class="px-3 py-2 text-center">{{ row.pickedQty }}</td>
+                <td class="px-3 py-2 text-center text-blue-700 font-medium">{{ row.dispatchedQty }}</td>
+                <td class="px-3 py-2 text-center" [class.text-amber-700]="row.extraQty > 0" [class.font-semibold]="row.extraQty > 0">{{ row.extraQty }}</td>
+                <td class="px-3 py-2 text-center" [class.text-rose-700]="row.pendingQty > 0" [class.font-semibold]="row.pendingQty > 0">{{ row.pendingQty }}</td>
+                <td class="px-3 py-2">{{ row.lastDcNo || '-' }}</td>
+                <td class="px-3 py-2">{{ formatDate(row.lastDcDate) }}</td>
+                <td class="px-3 py-2 text-center">
+                  <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full" [class]="statusBadgeClass(row.status)">{{ row.status }}</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+          <tfoot class="bg-gray-100 font-bold text-gray-900">
+            <tr>
+              <td colspan="12" class="px-3 py-3">Grand Total</td>
+              <td class="px-3 py-3 text-center">{{ grandTotal().orderQty }}</td>
+              <td class="px-3 py-3 text-center">{{ grandTotal().pickedQty }}</td>
+              <td class="px-3 py-3 text-center text-blue-900">{{ grandTotal().dispatchedQty }}</td>
+              <td class="px-3 py-3 text-center text-amber-900">{{ grandTotal().extraQty }}</td>
+              <td class="px-3 py-3 text-center text-rose-900">{{ grandTotal().pendingQty }}</td>
+              <td colspan="3"></td>
+            </tr>
+          </tfoot>
+        </table>
+        </div>
+        <app-report-pagination
+          [total]="rows().length"
+          [page]="currentPage()"
+          [pageSize]="pageSize()"
+          (pageChange)="currentPage.set($event)"
+          (pageSizeChange)="setPageSize($event)"
+        />
+      } @else {
+        <div class="text-center py-10">
+          <p class="text-sm text-gray-500">No Sales Order items match the current filters.</p>
+        </div>
+      }
+    }
+  </div>
+</div>

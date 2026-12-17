@@ -11,7 +11,8 @@
     "test:einvoice-ewb": "node --test scripts/tests/einvoice-ewb.engine.test.mjs",
     "test:sales-return": "node --test scripts/tests/sales-return.engine.test.mjs",
     "test:sync": "node --test scripts/tests/sync.engine.test.mjs",
-    "test:bulk-flow": "node --test scripts/tests/bulk-flow.engine.test.mjs"
+    "test:bulk-flow": "node --test scripts/tests/bulk-flow.engine.test.mjs",
+    "test:order-item-status": "node --test scripts/tests/order-item-status.engine.test.mjs"
   },
   "dependencies": {
     "@angular/build": "^21.0.0",

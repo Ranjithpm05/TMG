@@ -8,6 +8,8 @@ export interface ExportRowOpts {
   highlightRow?: (row: any[]) => boolean;
   /** exportRowsToPdf only: draws one underlined blank per label, evenly spaced, below the table (e.g. ['Prepared By', 'Checked By', 'Packed By']). */
   signatureLabels?: string[];
+  /** exportRowsToPdf only: relative column widths, one per header. When given, long text wraps and the row grows to fit. */
+  columnWeights?: number[];
 }
 
 /** Report Name/Date Range/Filters (via filterSummaryText) + these extras, shown above the table in every export/print. */
@@ -126,8 +128,12 @@ export async function exportRowsToPdf(
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 10;
   const usableW = pageW - margin * 2;
-  const colW = usableW / header.length;
-  const rowH = 7;
+  const weights = opts?.columnWeights?.length === header.length ? opts.columnWeights : null;
+  const weightTotal = weights?.reduce((sum, w) => sum + w, 0) ?? header.length;
+  const colWidths = header.map((_, i) => (usableW * (weights?.[i] ?? 1)) / weightTotal);
+  const colX = colWidths.map((_, i) => margin + colWidths.slice(0, i).reduce((sum, w) => sum + w, 0));
+  const baseRowH = 7;
+  const lineH = 3;
   let y = margin;
 
   doc.setFont('helvetica', 'bold');
@@ -153,6 +159,12 @@ export async function exportRowsToPdf(
     values: any[],
     rowOpts: { bold?: boolean; fillColor?: [number, number, number]; textColor?: [number, number, number] } = {}
   ) => {
+    doc.setFont('helvetica', rowOpts.bold ? 'bold' : 'normal');
+    doc.setFontSize(7.5);
+    const cells: string[][] = values.map((v, i) =>
+      weights ? doc.splitTextToSize(String(v ?? ''), colWidths[i] - 2) : [String(v ?? '')]
+    );
+    const rowH = baseRowH + (Math.max(1, ...cells.map((c) => c.length)) - 1) * lineH;
     if (y > pageH - margin - rowH) {
       doc.addPage();
       y = margin;
@@ -163,14 +175,18 @@ export async function exportRowsToPdf(
     }
     doc.setDrawColor(200, 200, 200);
     doc.rect(margin, y, usableW, rowH, 'S');
-    doc.setFont('helvetica', rowOpts.bold ? 'bold' : 'normal');
-    doc.setFontSize(7.5);
     const textColor = rowOpts.textColor ?? [0, 0, 0];
     doc.setTextColor(textColor[0], textColor[1], textColor[2]);
-    values.forEach((v, i) => {
-      const x = margin + i * colW;
+    cells.forEach((lines, i) => {
+      const x = colX[i];
+      const centerX = x + colWidths[i] / 2;
       doc.line(x, y, x, y + rowH);
-      doc.text(String(v ?? ''), x + colW / 2, y + rowH / 2 + 1.2, { align: 'center', maxWidth: colW - 2 });
+      if (!weights) {
+        doc.text(lines[0], centerX, y + rowH / 2 + 1.2, { align: 'center', maxWidth: colWidths[i] - 2 });
+        return;
+      }
+      const top = y + rowH / 2 + 1.2 - ((lines.length - 1) * lineH) / 2;
+      lines.forEach((line, n) => doc.text(line, centerX, top + n * lineH, { align: 'center' }));
     });
     doc.line(margin + usableW, y, margin + usableW, y + rowH);
     y += rowH;

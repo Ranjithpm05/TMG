@@ -34,12 +34,13 @@ import { HsnGstWiseReportComponent } from './components/reports/hsn-gst-wise-rep
 import { StockRequirementReportComponent } from './components/reports/stock-requirement-report/stock-requirement-report.component';
 import { StockReportComponent } from './components/reports/stock-report/stock-report.component';
 import { SalesReturnRegisterReportComponent } from './components/reports/sales-return-register-report/sales-return-register-report.component';
+import { SalesOrderItemStatusReportComponent } from './components/reports/sales-order-item-status-report/sales-order-item-status-report.component';
 import { setMeterPage } from './services/firestore-read-meter';
 import { ScreenNavigationService } from './services/screen-navigation.service';
 
 type View = 'dashboard' | 'sales' | 'salesReturn' | 'clients' | 'designs' | 'transportMaster' | 'users' | 'goodsInward' | 'inventory' | 'stockAdjustment' | 'pickList' | 'packingList' | 'einvoice' | 'ewayBill'
   | 'salesReportProductWise1' | 'salesReportProductWise2' | 'salesOrderSupplyPendingReport' | 'pendingOrderCustomerWiseReport'
-  | 'customerWiseReport' | 'agentWiseReport' | 'productWiseReport' | 'exceedOrderReport' | 'styleWiseReport' | 'styleCustomerWiseReport' | 'pickListWiseReport' | 'hsnGstWiseReport' | 'stockRequirementReport' | 'stockReport' | 'salesReturnRegisterReport';
+  | 'customerWiseReport' | 'agentWiseReport' | 'productWiseReport' | 'exceedOrderReport' | 'styleWiseReport' | 'styleCustomerWiseReport' | 'pickListWiseReport' | 'hsnGstWiseReport' | 'stockRequirementReport' | 'stockReport' | 'salesReturnRegisterReport' | 'salesOrderItemStatusReport';
 type ViewHistoryState = { view: View };
 
 interface NavItem {
@@ -61,7 +62,7 @@ const SIDEBAR_COLLAPSED_STORAGE_KEY = 'gom.sidebarCollapsed';
 const VIEW_SEQUENCE: View[] = [
   'dashboard', 'sales', 'salesReturn', 'clients', 'designs', 'transportMaster', 'goodsInward', 'users', 'inventory', 'stockAdjustment', 'pickList', 'packingList', 'einvoice', 'ewayBill',
   'customerWiseReport', 'agentWiseReport', 'salesReportProductWise1', 'salesReportProductWise2', 'productWiseReport', 'salesOrderSupplyPendingReport',
-  'pendingOrderCustomerWiseReport', 'exceedOrderReport', 'styleWiseReport', 'styleCustomerWiseReport', 'pickListWiseReport', 'hsnGstWiseReport', 'stockRequirementReport', 'stockReport', 'salesReturnRegisterReport',
+  'pendingOrderCustomerWiseReport', 'exceedOrderReport', 'styleWiseReport', 'styleCustomerWiseReport', 'pickListWiseReport', 'hsnGstWiseReport', 'stockRequirementReport', 'stockReport', 'salesReturnRegisterReport', 'salesOrderItemStatusReport',
 ];
 
 const REPORT_ICON_PATHS = ['M11 3.055A9 9 0 1020.945 13H11V3.055z', 'M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z'];
@@ -85,6 +86,7 @@ const NAV_GROUPS: NavGroup[] = [
       { view: 'salesReportProductWise1', label: 'Product-wise (Format 1)', screen: 'salesReportProductWise1', iconPaths: REPORT_ICON_PATHS },
       { view: 'salesReportProductWise2', label: 'Product-wise (Format 2)', screen: 'salesReportProductWise2', iconPaths: REPORT_ICON_PATHS },
       { view: 'productWiseReport', label: 'Product Wise', screen: 'productWiseReport', iconPaths: REPORT_ICON_PATHS },
+      { view: 'salesOrderItemStatusReport', label: 'Sales Order Item-wise Status', screen: 'salesOrderItemStatusReport', iconPaths: REPORT_ICON_PATHS },
       { view: 'salesOrderSupplyPendingReport', label: 'Sales Order vs Supply vs Pending', screen: 'salesOrderSupplyPendingReport', iconPaths: REPORT_ICON_PATHS },
       { view: 'pendingOrderCustomerWiseReport', label: 'Pending Orders — Customer-wise', screen: 'pendingOrderCustomerWiseReport', iconPaths: REPORT_ICON_PATHS },
       { view: 'exceedOrderReport', label: 'Exceed Order', screen: 'exceedOrderReport', iconPaths: REPORT_ICON_PATHS },
@@ -187,6 +189,7 @@ const NAV_GROUPS: NavGroup[] = [
     StockRequirementReportComponent,
     StockReportComponent,
     SalesReturnRegisterReportComponent,
+    SalesOrderItemStatusReportComponent,
   ],
 })
 export class AppComponent {
