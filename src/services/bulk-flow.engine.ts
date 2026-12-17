@@ -138,6 +138,86 @@ export function validateBulkPackEntries(
   return [...merged.entries()].map(([lineId, qty]) => ({ lineId, qty }));
 }
 
+// Upper bound for one "No. of Boxes" entry — guards against a barcode scanned into that field.
+export const MAX_BULK_BOXES = 200;
+
+/**
+ * Carton numbers for packing into `count` boxes, counting up from the typed
+ * one: "3" × 3 → 3, 4, 5; "BOX-09" × 2 → BOX-09, BOX-10. A number-less name
+ * gets a suffix ("A" × 2 → A-1, A-2). One box keeps the name as typed.
+ */
+export function bulkCartonNumbers(startNo: string, count: number): string[] {
+  const start = startNo.trim().toUpperCase();
+  if (!start) throw new BulkFlowError('carton_required', 'Enter a carton / box number first.');
+  if (!Number.isInteger(count) || count < 1 || count > MAX_BULK_BOXES) {
+    throw new BulkFlowError('box_count_invalid', `No. of Boxes must be a whole number from 1 to ${MAX_BULK_BOXES}.`);
+  }
+  if (count === 1) return [start];
+  const match = /^(.*?)(\d{1,9})$/.exec(start);
+  const prefix = match ? match[1] : `${start}-`;
+  const digits = match ? match[2] : '1';
+  return Array.from({ length: count }, (_, i) => prefix + String(Number(digits) + i).padStart(digits.length, '0'));
+}
+
+/** First carton number after `cartonNo` in the same series that isn't used yet. */
+export function nextFreeCartonNo(cartonNo: string, usedNos: string[]): string {
+  const used = new Set(usedNos.map((no) => no.trim().toUpperCase()));
+  let next = cartonNo;
+  do { next = bulkCartonNumbers(next, 2)[1]; } while (used.has(next));
+  return next;
+}
+
+/**
+ * Packing into several boxes always creates new ones: spreading pieces over a
+ * box that already has contents would leave its quantity wrong. (A single
+ * box may be an existing one — that adds to it.)
+ */
+export function assertBulkCartonsAvailable(cartonNos: string[], usedNos: string[]): void {
+  if (cartonNos.length < 2) return;
+  const used = new Set(usedNos.map((no) => no.trim().toUpperCase()));
+  const clash = cartonNos.filter((no) => used.has(no));
+  if (clash.length) {
+    const lastClash = clash[clash.length - 1];
+    throw new BulkFlowError('carton_exists', `Carton ${clash.join(', ')} already exists. Start from a new number, e.g. ${nextFreeCartonNo(lastClash, usedNos)}.`);
+  }
+}
+
+/**
+ * Spreads the entries over the cartons in order, as evenly as possible (the
+ * first boxes take the odd pieces). Returns, per line, how many pieces went
+ * into which carton.
+ */
+export function distributeOverCartons(
+  entries: Array<{ lineId: string; qty: number }>,
+  cartonNos: string[],
+): Map<string, Array<{ cartonNo: string; qty: number }>> {
+  const total = entries.reduce((sum, entry) => sum + entry.qty, 0);
+  if (cartonNos.length > total) {
+    throw new BulkFlowError('too_many_boxes', `${total} piece(s) cannot fill ${cartonNos.length} boxes.`);
+  }
+  const base = Math.floor(total / cartonNos.length);
+  const extra = total % cartonNos.length;
+  const result = new Map<string, Array<{ cartonNo: string; qty: number }>>();
+  let box = 0;
+  let space = base + (extra > 0 ? 1 : 0);
+  for (const entry of entries) {
+    const parts: Array<{ cartonNo: string; qty: number }> = [];
+    let left = entry.qty;
+    while (left > 0) {
+      if (space === 0) {
+        box += 1;
+        space = base + (box < extra ? 1 : 0);
+      }
+      const qty = Math.min(left, space);
+      parts.push({ cartonNo: cartonNos[box], qty });
+      left -= qty;
+      space -= qty;
+    }
+    result.set(entry.lineId, parts);
+  }
+  return result;
+}
+
 /** True once every line's packed quantity has reached its picked quantity. */
 export function isBulkPackingComplete(lines: BulkPackLineState[]): boolean {
   const live = lines.filter((line) => line.requiredQty > 0);

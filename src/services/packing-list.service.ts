@@ -36,7 +36,7 @@ import { PickListService } from './pick-list.service';
 import { SyncedCollectionCache, byCreatedAtDesc } from './synced-collection-cache.util';
 import { VersionedLinesCache } from './versioned-lines-cache.util';
 import { invalidateRangeCaches, removeFromRangeCaches, syncedRangeQuery } from './range-cache.util';
-import { BulkFlowError, validateBulkPackEntries } from './bulk-flow.engine';
+import { BulkFlowError, assertBulkCartonsAvailable, distributeOverCartons, validateBulkPackEntries } from './bulk-flow.engine';
 
 @Injectable({ providedIn: 'root' })
 export class PackingListService {
@@ -1203,7 +1203,8 @@ export class PackingListService {
   }
 
   /**
-   * Bulk Packing: packs item-wise quantities into one carton in a single
+   * Bulk Packing: packs item-wise quantities into one carton — or spread
+   * evenly over several new ones (see distributeOverCartons) — in a single
    * transaction — every line re-read and re-validated (no over-packing past
    * its picked qty) before anything is written, so a concurrent scan or a
    * double-submit can't push a line past its picked quantity. Large
@@ -1214,15 +1215,16 @@ export class PackingListService {
    */
   async bulkPackLines(
     packingListId: string,
-    cartonNo: string,
+    cartonNos: string[],
     entries: Array<{ lineId: string; qty: number }>,
   ): Promise<PackingList> {
-    const trimmedCartonNo = cartonNo.trim();
-    if (!trimmedCartonNo) throw new BulkFlowError('carton_required', 'Enter a carton / box number first.');
+    const trimmedCartonNos = cartonNos.map((no) => no.trim()).filter(Boolean);
+    if (!trimmedCartonNos.length) throw new BulkFlowError('carton_required', 'Enter a carton / box number first.');
     const merged = validateBulkPackEntries(
       entries.map((e) => ({ lineId: e.lineId, requiredQty: Number.MAX_SAFE_INTEGER, packedQty: 0 })),
       entries,
     );
+    const distribution = distributeOverCartons(merged, trimmedCartonNos);
 
     const BULK_PACK_CHUNK = 200;
     let latest: PackingList | null = null;
@@ -1246,6 +1248,8 @@ export class PackingListService {
           return this.normalizeLine({ lineId: chunk[idx].lineId, ...snap.data() });
         });
         validateBulkPackEntries(liveLines, chunk);
+        // First chunk only — later chunks continue the boxes it created.
+        if (i === 0) assertBulkCartonsAvailable(trimmedCartonNos, (packingList.cartons ?? []).map((c) => c.cartonNo));
 
         const now = Date.now();
         let cartons = packingList.cartons ?? [];
@@ -1256,6 +1260,8 @@ export class PackingListService {
 
         chunk.forEach((entry, idx) => {
           const liveLine = liveLines[idx];
+          const parts = distribution.get(entry.lineId)!;
+          const lastCartonNo = parts[parts.length - 1].cartonNo;
           const packedQty = liveLine.packedQty + entry.qty;
           const remainingQty = Math.max(0, liveLine.requiredQty - packedQty);
           const updatedLine = this.normalizeLine({
@@ -1263,10 +1269,12 @@ export class PackingListService {
             packedQty,
             remainingQty,
             status: remainingQty === 0 ? 'completed' : 'in_progress',
-            lastCartonNo: trimmedCartonNo,
+            lastCartonNo,
             updatedAt: now,
           });
-          cartons = this.upsertCartons(cartons, updatedLine, trimmedCartonNo, entry.qty, now).cartons;
+          for (const part of parts) {
+            cartons = this.upsertCartons(cartons, updatedLine, part.cartonNo, part.qty, now).cartons;
+          }
           partSummaries = this.applyPartSummaryDelta(partSummaries, updatedLine.partName, entry.qty);
           partyProgress = this.applyPartyProgressDelta(partyProgress, updatedLine, entry.qty, packingList.clientName);
           totalPackedQty += entry.qty;
@@ -1275,7 +1283,7 @@ export class PackingListService {
             packedQty,
             remainingQty,
             status: updatedLine.status,
-            lastCartonNo: trimmedCartonNo,
+            lastCartonNo,
             updatedAt: serverTimestamp(),
           }));
         });

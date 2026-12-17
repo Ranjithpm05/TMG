@@ -15,11 +15,20 @@ import { Subscription } from 'rxjs';
 import Swal from 'sweetalert2';
 import { PackingList, PackingListLine } from '../../models/packing-list.model';
 import { PackingListService } from '../../services/packing-list.service';
-import { BulkFlowError, isBulkPackingComplete, validateBulkPackEntries } from '../../services/bulk-flow.engine';
+import {
+  BulkFlowError,
+  MAX_BULK_BOXES,
+  assertBulkCartonsAvailable,
+  bulkCartonNumbers,
+  distributeOverCartons,
+  isBulkPackingComplete,
+  nextFreeCartonNo,
+  validateBulkPackEntries,
+} from '../../services/bulk-flow.engine';
 
 // Item-wise packing for a Packing List generated from a Bulk Pick List: the
-// packer enters (or scans up) a quantity per item, packs them into a carton
-// in one submission, and completes packing once every picked piece is
+// packer enters (or scans up) a quantity per item, packs them into one carton
+// (or evenly over several, via No. of Boxes) in one submission, and completes packing once every picked piece is
 // packed. Normal carton-scan packing stays available for the same list from
 // the Packing Lists tab ("Scan Pack").
 @Component({
@@ -40,6 +49,9 @@ export class BulkPackingComponent implements OnInit, OnDestroy {
   packingList = signal<PackingList | null>(null);
   lines = signal<PackingListLine[]>([]);
   cartonNo = signal('');
+  // How many boxes the next "Pack" goes into, numbered up from cartonNo.
+  boxCount = signal<number | null>(1);
+  readonly maxBoxes = MAX_BULK_BOXES;
   barcodeInput = signal('');
   // Quantity typed (or scanned up) per line for the next "Pack into Carton".
   entryQty = signal<Record<string, number>>({});
@@ -56,6 +68,29 @@ export class BulkPackingComponent implements OnInit, OnDestroy {
 
   allPacked = computed(() => isBulkPackingComplete(this.lines()));
   hasDC = computed(() => (this.packingList()?.dcGeneratedKeys ?? []).length > 0);
+
+  // What the next "Pack" will do when it spans several boxes.
+  boxPlan = computed<{ text: string; error: boolean } | null>(() => {
+    const count = this.boxCount();
+    if (count === 1 || !this.cartonNo().trim()) return null;
+    try {
+      const nos = bulkCartonNumbers(this.cartonNo(), Number(count));
+      assertBulkCartonsAvailable(nos, this.usedCartonNos());
+      const range = `Creates ${nos.length} boxes: ${nos[0]} to ${nos[nos.length - 1]}`;
+      const entered = this.totals().entered;
+      if (!entered) return { text: range, error: false };
+      if (nos.length > entered) return { text: `${entered} piece(s) cannot fill ${nos.length} boxes.`, error: true };
+      const min = Math.floor(entered / nos.length);
+      const perBox = entered % nos.length ? `${min}–${min + 1}` : `${min}`;
+      return { text: `${range} · ${perBox} pcs each`, error: false };
+    } catch (err) {
+      return { text: this.errorText(err), error: true };
+    }
+  });
+
+  private usedCartonNos(): string[] {
+    return (this.packingList()?.cartons ?? []).map((c) => c.cartonNo);
+  }
 
   ngOnInit() {
     const id = this.packingListId();
@@ -120,21 +155,34 @@ export class BulkPackingComponent implements OnInit, OnDestroy {
       await Swal.fire({ icon: 'warning', title: 'Carton Required', text: 'Enter the carton / box number these items are going into.' });
       return;
     }
-    const entries = Object.entries(this.entryQty()).map(([lineId, qty]) => ({ lineId, qty }));
+    // In table order, so a multi-box split follows the list on screen.
+    const entered = this.entryQty();
+    const entries = this.lines()
+      .filter((line) => (entered[line.lineId] ?? 0) > 0)
+      .map((line) => ({ lineId: line.lineId, qty: entered[line.lineId] }));
+    let cartonNos: string[];
     try {
       // Same validation the service re-runs in its transaction — run here
       // first for an instant message without a round trip.
-      validateBulkPackEntries(this.lines(), entries);
+      const merged = validateBulkPackEntries(this.lines(), entries);
+      cartonNos = bulkCartonNumbers(cartonNo, Number(this.boxCount()));
+      assertBulkCartonsAvailable(cartonNos, this.usedCartonNos());
+      distributeOverCartons(merged, cartonNos);
     } catch (err) {
-      await Swal.fire({ icon: 'warning', title: 'Check Quantities', text: this.errorText(err) });
+      await Swal.fire({ icon: 'warning', title: 'Check Entry', text: this.errorText(err) });
       return;
     }
 
     this.isSubmitting.set(true);
     try {
-      const updated = await this.packingListService.bulkPackLines(id, cartonNo, entries);
+      const updated = await this.packingListService.bulkPackLines(id, cartonNos, entries);
       this.entryQty.set({});
-      await this.toast('success', `Packed into ${cartonNo}`, `${updated.totalPackedQty} of ${updated.totalRequiredQty} packed`);
+      const lastNo = cartonNos[cartonNos.length - 1];
+      if (cartonNos.length > 1) {
+        this.cartonNo.set(nextFreeCartonNo(lastNo, updated.cartons.map((c) => c.cartonNo)));
+        this.boxCount.set(1);
+      }
+      await this.toast('success', cartonNos.length > 1 ? `Packed into ${cartonNos.length} boxes (${cartonNos[0]} to ${lastNo})` : `Packed into ${lastNo}`, `${updated.totalPackedQty} of ${updated.totalRequiredQty} packed`);
     } catch (err) {
       await Swal.fire({ icon: 'error', title: 'Packing Failed', text: this.errorText(err) });
     } finally {

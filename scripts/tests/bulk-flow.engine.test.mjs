@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BulkFlowError, assertBulkPickAllowed, assertBulkUnpickAllowed, bulkPickListStatus, bulkPickStage,
+  BulkFlowError, assertBulkCartonsAvailable, bulkCartonNumbers, distributeOverCartons, nextFreeCartonNo, assertBulkPickAllowed, assertBulkUnpickAllowed, bulkPickListStatus, bulkPickStage,
   dcDiscountSummary, dcHasPricingOverride, dcPricingFields, dcUnitPrice, invoiceUnitPrice,
   isBulkPackingComplete, parseBulkQty, parseDcPricingInput, resolveInvoiceDiscountPct, validateBulkPackEntries,
 } from '../../src/services/bulk-flow.engine.ts';
@@ -87,6 +87,32 @@ test('Bulk packing: rejects empty, fractional, negative, unknown lines', () => {
   assert.equal(code(() => validateBulkPackEntries(packLines, [{ lineId: 'a', qty: 1.5 }])), 'qty_invalid');
   assert.equal(code(() => validateBulkPackEntries(packLines, [{ lineId: 'a', qty: -1 }])), 'qty_invalid');
   assert.equal(code(() => validateBulkPackEntries(packLines, [{ lineId: 'zzz', qty: 1 }])), 'line_not_found');
+});
+
+test('Bulk packing: carton numbers count up from the typed one', () => {
+  assert.deepEqual(bulkCartonNumbers(' 3 ', 3), ['3', '4', '5']);
+  assert.deepEqual(bulkCartonNumbers('box-09', 2), ['BOX-09', 'BOX-10']);
+  assert.deepEqual(bulkCartonNumbers('A', 2), ['A-1', 'A-2']);
+  assert.deepEqual(bulkCartonNumbers('A', 1), ['A']);
+  assert.equal(code(() => bulkCartonNumbers('', 1)), 'carton_required');
+  for (const n of [0, -1, 1.5, NaN, 201]) assert.equal(code(() => bulkCartonNumbers('1', n)), 'box_count_invalid');
+});
+
+test('Bulk packing: several boxes must be new, one box may be existing', () => {
+  assert.doesNotThrow(() => assertBulkCartonsAvailable(['3'], ['1', '2', '3']));
+  assert.doesNotThrow(() => assertBulkCartonsAvailable(['4', '5'], ['1', '2', '3']));
+  assert.equal(code(() => assertBulkCartonsAvailable(['3', '4'], ['1', '2', '3'])), 'carton_exists');
+  assert.equal(nextFreeCartonNo('3', ['3', '4', '6']), '5');
+});
+
+test('Bulk packing: spreads pieces evenly and loses none', () => {
+  const split = distributeOverCartons([{ lineId: 'a', qty: 6 }, { lineId: 'b', qty: 1 }, { lineId: 'c', qty: 3 }], ['1', '2', '3']);
+  assert.deepEqual(Object.fromEntries(split), {
+    a: [{ cartonNo: '1', qty: 4 }, { cartonNo: '2', qty: 2 }],
+    b: [{ cartonNo: '2', qty: 1 }],
+    c: [{ cartonNo: '3', qty: 3 }],
+  });
+  assert.equal(code(() => distributeOverCartons([{ lineId: 'a', qty: 2 }], ['1', '2', '3'])), 'too_many_boxes');
 });
 
 test('Bulk packing complete only when every picked piece is packed', () => {
