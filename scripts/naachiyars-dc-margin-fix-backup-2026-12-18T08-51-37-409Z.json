@@ -1,0 +1,2112 @@
+{
+  "dcs": [
+    {
+      "id": "4hRAqnHujzdAgGm00OJx",
+      "place": "MADURAI",
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "state": "TAMILNADU",
+      "dcNo": "DCC2627-2865",
+      "zipCode": "625009",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "totalAmount": 19080,
+      "dcSeq": 2865,
+      "packedOn": "2026-12-17T11:21:49.290Z",
+      "createdAt": "2026-12-17T11:21:49.290Z",
+      "updatedAt": "2026-12-17T11:21:49.290Z",
+      "boxCount": 1,
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "sizes": [
+        "38",
+        "40",
+        "42"
+      ],
+      "clientGstin": "33AFQPP8501A2ZM",
+      "totalQty": 20,
+      "salesNos": [
+        "SO-1796462476160"
+      ],
+      "agentName": "N.RAMESH",
+      "salesOrderIds": [
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "clientPhone": "7397737730",
+      "packingListId": "fHjlBSKoStiIOGWzjotA",
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "clientName": "NAACHIYARS COLLECTION-MADURAI",
+      "items": [
+        {
+          "total": 3,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "color": "10",
+          "partName": "CASUAL SHIRTS",
+          "mrp": 899,
+          "styleNo": "LINO COT REGULAR",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "sleeveType": "Full",
+          "price": 899,
+          "amount": 2697
+        },
+        {
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "LINO COT REGULAR",
+          "price": 899,
+          "sleeveType": "Full",
+          "total": 3,
+          "mrp": 899,
+          "amount": 2697,
+          "color": "13",
+          "partName": "CASUAL SHIRTS"
+        },
+        {
+          "sleeveType": "Full",
+          "total": 2,
+          "color": "14",
+          "partName": "CASUAL SHIRTS",
+          "mrpBySize": {
+            "38": 899,
+            "40": 899
+          },
+          "styleNo": "LINO COT REGULAR",
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "price": 899,
+          "mrp": 899,
+          "amount": 1798
+        },
+        {
+          "mrp": 899,
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "LINO COT REGULAR",
+          "sleeveType": "Full",
+          "color": "21",
+          "total": 3,
+          "price": 899,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "amount": 2697,
+          "partName": "CASUAL SHIRTS"
+        },
+        {
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "styleNo": "LINO COT REGULAR",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "partName": "CASUAL SHIRTS",
+          "mrp": 899,
+          "color": "22",
+          "total": 3,
+          "sleeveType": "Full",
+          "price": 899,
+          "amount": 2697
+        },
+        {
+          "styleNo": "RCK1420 A",
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "mrpBySize": {
+            "38": 999,
+            "40": 999
+          },
+          "price": 999,
+          "total": 2,
+          "partName": "CASUAL SHIRTS",
+          "amount": 1998,
+          "mrp": 999,
+          "color": "-",
+          "sleeveType": "Full"
+        },
+        {
+          "price": 1299,
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "styleNo": "RCK1492 B",
+          "mrpBySize": {
+            "38": 1299,
+            "40": 1299
+          },
+          "partName": "CASUAL SHIRTS",
+          "amount": 2598,
+          "color": "-",
+          "mrp": 1299,
+          "sleeveType": "Full",
+          "total": 2
+        },
+        {
+          "partName": "CASUAL SHIRTS",
+          "mrpBySize": {
+            "38": 949,
+            "40": 949
+          },
+          "mrp": 949,
+          "price": 949,
+          "total": 2,
+          "amount": 1898,
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "styleNo": "RCK1516 B",
+          "color": "-",
+          "sleeveType": "Full"
+        }
+      ],
+      "orderNo": "",
+      "packingListNo": "PK-1797498415609",
+      "transportId": "05mBE0zfq7O3NXKPaEbn"
+    },
+    {
+      "id": "6T7QJxdUOSzW1e337deP",
+      "salesOrderIds": [
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "dcSeq": 2864,
+      "clientName": "NAACHIYARS COLLECTION-MADURAI",
+      "totalAmount": 59643,
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "salesNos": [
+        "SO-1796462476160"
+      ],
+      "packingListId": "JKYxk0K4dzfCikfXEpdY",
+      "state": "TAMILNADU",
+      "totalQty": 57,
+      "place": "MADURAI",
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "clientGstin": "33AFQPP8501A2ZM",
+      "zipCode": "625009",
+      "dcNo": "DCC2627-2864",
+      "sizes": [
+        "36",
+        "38",
+        "40",
+        "42",
+        "44"
+      ],
+      "packingListNo": "PK-1797497341952",
+      "updatedAt": "2026-12-17T11:09:23.301Z",
+      "createdAt": "2026-12-17T11:09:23.301Z",
+      "packedOn": "2026-12-17T11:09:23.301Z",
+      "clientPhone": "7397737730",
+      "agentName": "N.RAMESH",
+      "orderNo": "",
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "boxCount": 1,
+      "items": [
+        {
+          "color": "5",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "CLASSIC OXFORD",
+          "amount": 2697,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "partName": "CASUAL SHIRTS",
+          "total": 3,
+          "price": 899,
+          "mrp": 899,
+          "sleeveType": "Full"
+        },
+        {
+          "price": 899,
+          "amount": 2697,
+          "color": "8",
+          "sleeveType": "Full",
+          "mrp": 899,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "CLASSIC OXFORD",
+          "total": 3
+        },
+        {
+          "mrp": 899,
+          "amount": 2697,
+          "partName": "CASUAL SHIRTS",
+          "price": 899,
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "CLASSIC OXFORD",
+          "total": 3,
+          "sleeveType": "Full",
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "color": "11"
+        },
+        {
+          "amount": 2697,
+          "mrp": 899,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "CLASSIC OXFORD",
+          "price": 899,
+          "total": 3,
+          "partName": "CASUAL SHIRTS",
+          "color": "13",
+          "sleeveType": "Full"
+        },
+        {
+          "sleeveType": "Full",
+          "total": 3,
+          "partName": "CASUAL SHIRTS",
+          "amount": 2697,
+          "color": "14",
+          "mrp": 899,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "CLASSIC OXFORD",
+          "price": 899
+        },
+        {
+          "color": "1",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "styleNo": "CLASSY LYCRA",
+          "amount": 4396,
+          "total": 4,
+          "price": 1099,
+          "sleeveType": "Full",
+          "partName": "CASUAL SHIRTS",
+          "mrp": 1099,
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099,
+            "44": 1099
+          }
+        },
+        {
+          "total": 5,
+          "partName": "CASUAL SHIRTS",
+          "mrp": 1099,
+          "amount": 5495,
+          "color": "4",
+          "sleeveType": "Full",
+          "mrpBySize": {
+            "36": 1099,
+            "38": 1099,
+            "40": 1099,
+            "42": 1099
+          },
+          "sizeQty": {
+            "36": 1,
+            "38": 1,
+            "40": 2,
+            "42": 1
+          },
+          "styleNo": "CLASSY LYCRA",
+          "price": 1099
+        },
+        {
+          "partName": "CASUAL SHIRTS",
+          "amount": 4396,
+          "mrp": 1099,
+          "price": 1099,
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099
+          },
+          "styleNo": "CLASSY LYCRA",
+          "sizeQty": {
+            "38": 1,
+            "40": 2,
+            "42": 1
+          },
+          "total": 4,
+          "sleeveType": "Full",
+          "color": "7"
+        },
+        {
+          "total": 5,
+          "mrpBySize": {
+            "36": 1099,
+            "38": 1099,
+            "40": 1099,
+            "42": 1099
+          },
+          "color": "8",
+          "sleeveType": "Full",
+          "sizeQty": {
+            "36": 1,
+            "38": 2,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "CLASSY LYCRA",
+          "partName": "CASUAL SHIRTS",
+          "price": 1099,
+          "mrp": 1099,
+          "amount": 5495
+        },
+        {
+          "sleeveType": "Full",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "styleNo": "CLASSY LYCRA",
+          "price": 1099,
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099,
+            "44": 1099
+          },
+          "partName": "CASUAL SHIRTS",
+          "mrp": 1099,
+          "total": 4,
+          "amount": 4396,
+          "color": "9"
+        },
+        {
+          "partName": "CASUAL SHIRTS",
+          "price": 1099,
+          "sleeveType": "Full",
+          "mrpBySize": {
+            "36": 1099,
+            "38": 1099,
+            "40": 1099,
+            "42": 1099
+          },
+          "mrp": 1099,
+          "amount": 4396,
+          "styleNo": "CLASSY LYCRA",
+          "sizeQty": {
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "color": "10",
+          "total": 4
+        },
+        {
+          "price": 1099,
+          "amount": 4396,
+          "sleeveType": "Full",
+          "partName": "CASUAL SHIRTS",
+          "color": "11",
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099,
+            "44": 1099
+          },
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "styleNo": "CLASSY LYCRA",
+          "total": 4,
+          "mrp": 1099
+        },
+        {
+          "mrp": 1099,
+          "price": 1099,
+          "amount": 5495,
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099,
+            "44": 1099
+          },
+          "styleNo": "CLASSY LYCRA",
+          "sizeQty": {
+            "38": 1,
+            "40": 2,
+            "42": 1,
+            "44": 1
+          },
+          "color": "14",
+          "total": 5,
+          "sleeveType": "Full",
+          "partName": "CASUAL SHIRTS"
+        },
+        {
+          "sleeveType": "Full",
+          "mrp": 1099,
+          "price": 1099,
+          "amount": 4396,
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "styleNo": "CLASSY LYCRA",
+          "color": "15",
+          "partName": "CASUAL SHIRTS",
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099,
+            "44": 1099
+          },
+          "total": 4
+        },
+        {
+          "sleeveType": "Full",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "RCK1563 A",
+          "price": 1099,
+          "partName": "CASUAL SHIRTS",
+          "mrpBySize": {
+            "38": 1099,
+            "40": 1099,
+            "42": 1099
+          },
+          "total": 3,
+          "amount": 3297,
+          "color": "-",
+          "mrp": 1099
+        }
+      ]
+    },
+    {
+      "id": "9Go1zgUr0E7zhxUnr8Cy",
+      "clientName": "NAACHIYARS COLLECTION-MADURAI",
+      "items": [
+        {
+          "total": 6,
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "RTRS019",
+          "color": "01-GREY",
+          "mrp": 999,
+          "price": 999,
+          "amount": 5994,
+          "mrpBySize": {
+            "32": 999,
+            "34": 999,
+            "36": 999,
+            "38": 999,
+            "40": 999,
+            "42": 999
+          },
+          "partName": "FORMAL TROUSER"
+        },
+        {
+          "amount": 5994,
+          "mrpBySize": {
+            "32": 999,
+            "34": 999,
+            "36": 999,
+            "38": 999,
+            "40": 999,
+            "42": 999
+          },
+          "mrp": 999,
+          "color": "02-BLUE",
+          "total": 6,
+          "styleNo": "RTRS019",
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "price": 999,
+          "partName": "FORMAL TROUSER"
+        },
+        {
+          "color": "03-NAVY",
+          "sizeQty": {
+            "34": 1,
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "RTRS019",
+          "total": 5,
+          "price": 999,
+          "amount": 4995,
+          "mrp": 999,
+          "mrpBySize": {
+            "34": 999,
+            "36": 999,
+            "38": 999,
+            "40": 999,
+            "42": 999
+          },
+          "partName": "FORMAL TROUSER"
+        },
+        {
+          "mrp": 999,
+          "amount": 4995,
+          "total": 5,
+          "color": "04-BLACK",
+          "styleNo": "RTRS019",
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "price": 999,
+          "mrpBySize": {
+            "32": 999,
+            "34": 999,
+            "38": 999,
+            "40": 999,
+            "42": 999
+          },
+          "partName": "FORMAL TROUSER"
+        },
+        {
+          "amount": 4596,
+          "styleNo": "RTRS022",
+          "sizeQty": {
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "partName": "FORMAL TROUSER",
+          "mrpBySize": {
+            "36": 1149,
+            "38": 1149,
+            "40": 1149,
+            "42": 1149
+          },
+          "price": 1149,
+          "mrp": 1149,
+          "color": "01-OLIVE",
+          "total": 4
+        },
+        {
+          "amount": 6894,
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "RTRS022",
+          "mrpBySize": {
+            "32": 1149,
+            "34": 1149,
+            "36": 1149,
+            "38": 1149,
+            "40": 1149,
+            "42": 1149
+          },
+          "partName": "FORMAL TROUSER",
+          "price": 1149,
+          "color": "04-BLACK",
+          "mrp": 1149,
+          "total": 6
+        },
+        {
+          "mrp": 999,
+          "mrpBySize": {
+            "32": 999,
+            "34": 999,
+            "38": 999,
+            "40": 999
+          },
+          "partName": "FORMAL TROUSER",
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "38": 1,
+            "40": 1
+          },
+          "styleNo": "RTRS044",
+          "amount": 3996,
+          "total": 4,
+          "color": "01-BEIGE",
+          "price": 999
+        },
+        {
+          "amount": 6993,
+          "price": 999,
+          "sizeQty": {
+            "30": 1,
+            "32": 1,
+            "34": 1,
+            "36": 1,
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "RTRS044",
+          "mrp": 999,
+          "total": 7,
+          "color": "02-BLUE",
+          "mrpBySize": {
+            "30": 999,
+            "32": 999,
+            "34": 999,
+            "36": 999,
+            "38": 999,
+            "40": 999,
+            "42": 999
+          },
+          "partName": "FORMAL TROUSER"
+        },
+        {
+          "amount": 4995,
+          "sizeQty": {
+            "30": 1,
+            "34": 2,
+            "36": 1,
+            "42": 1
+          },
+          "styleNo": "RTRS044",
+          "partName": "FORMAL TROUSER",
+          "mrp": 999,
+          "mrpBySize": {
+            "30": 999,
+            "34": 999,
+            "36": 999,
+            "42": 999
+          },
+          "color": "03-GREY",
+          "total": 5,
+          "price": 999
+        },
+        {
+          "mrp": 999,
+          "amount": 2997,
+          "total": 3,
+          "color": "01-WHITE",
+          "partName": "FORMAL TROUSER",
+          "mrpBySize": {
+            "34": 999,
+            "36": 999,
+            "38": 999
+          },
+          "price": 999,
+          "sizeQty": {
+            "34": 1,
+            "36": 1,
+            "38": 1
+          },
+          "styleNo": "RTRS056"
+        },
+        {
+          "mrpBySize": {
+            "34": 999,
+            "36": 999,
+            "38": 999
+          },
+          "styleNo": "RTRS056",
+          "sizeQty": {
+            "34": 1,
+            "36": 1,
+            "38": 1
+          },
+          "amount": 2997,
+          "mrp": 999,
+          "price": 999,
+          "total": 3,
+          "partName": "FORMAL TROUSER",
+          "color": "02-BISCUIT"
+        },
+        {
+          "price": 999,
+          "color": "03-NAVY",
+          "mrpBySize": {
+            "34": 999,
+            "36": 999,
+            "38": 999
+          },
+          "total": 3,
+          "mrp": 999,
+          "partName": "FORMAL TROUSER",
+          "styleNo": "RTRS056",
+          "sizeQty": {
+            "34": 1,
+            "36": 1,
+            "38": 1
+          },
+          "amount": 2997
+        },
+        {
+          "total": 3,
+          "color": "04- BLACK",
+          "mrp": 999,
+          "mrpBySize": {
+            "34": 999,
+            "36": 999,
+            "38": 999
+          },
+          "price": 999,
+          "styleNo": "RTRS056",
+          "sizeQty": {
+            "34": 1,
+            "36": 1,
+            "38": 1
+          },
+          "partName": "FORMAL TROUSER",
+          "amount": 2997
+        }
+      ],
+      "deliveredQty": 60,
+      "invoiceId": "I0UFuqAt73J1hBZi8mvQ",
+      "deliveries": [
+        {
+          "deliveryNo": 1,
+          "deliveryDate": "2026-12-18T08:06:47.089Z",
+          "totalQty": 60,
+          "totalAmount": 61440,
+          "deliveryId": "I0UFuqAt73J1hBZi8mvQ",
+          "boxCount": 1,
+          "createdAt": "2026-12-18T08:06:47.089Z",
+          "invoiceId": "I0UFuqAt73J1hBZi8mvQ",
+          "invoiceNo": "TMGC2627-3270",
+          "items": [
+            {
+              "partName": "FORMAL TROUSER",
+              "amount": 5994,
+              "itemIndex": 0,
+              "price": 999,
+              "color": "01-GREY",
+              "mrp": 999,
+              "total": 6,
+              "styleNo": "RTRS019",
+              "sizeQty": {
+                "32": 1,
+                "34": 1,
+                "36": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "mrpBySize": {
+                "32": 999,
+                "34": 999,
+                "36": 999,
+                "38": 999,
+                "40": 999,
+                "42": 999
+              }
+            },
+            {
+              "styleNo": "RTRS019",
+              "sizeQty": {
+                "32": 1,
+                "34": 1,
+                "36": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "price": 999,
+              "total": 6,
+              "color": "02-BLUE",
+              "partName": "FORMAL TROUSER",
+              "itemIndex": 1,
+              "mrp": 999,
+              "amount": 5994,
+              "mrpBySize": {
+                "32": 999,
+                "34": 999,
+                "36": 999,
+                "38": 999,
+                "40": 999,
+                "42": 999
+              }
+            },
+            {
+              "color": "03-NAVY",
+              "partName": "FORMAL TROUSER",
+              "total": 5,
+              "price": 999,
+              "mrp": 999,
+              "mrpBySize": {
+                "34": 999,
+                "36": 999,
+                "38": 999,
+                "40": 999,
+                "42": 999
+              },
+              "styleNo": "RTRS019",
+              "sizeQty": {
+                "34": 1,
+                "36": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "itemIndex": 2,
+              "amount": 4995
+            },
+            {
+              "color": "04-BLACK",
+              "itemIndex": 3,
+              "total": 5,
+              "price": 999,
+              "mrpBySize": {
+                "32": 999,
+                "34": 999,
+                "38": 999,
+                "40": 999,
+                "42": 999
+              },
+              "mrp": 999,
+              "sizeQty": {
+                "32": 1,
+                "34": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "styleNo": "RTRS019",
+              "partName": "FORMAL TROUSER",
+              "amount": 4995
+            },
+            {
+              "price": 1149,
+              "mrpBySize": {
+                "36": 1149,
+                "38": 1149,
+                "40": 1149,
+                "42": 1149
+              },
+              "total": 4,
+              "color": "01-OLIVE",
+              "itemIndex": 4,
+              "partName": "FORMAL TROUSER",
+              "amount": 4596,
+              "sizeQty": {
+                "36": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "styleNo": "RTRS022",
+              "mrp": 1149
+            },
+            {
+              "total": 6,
+              "color": "04-BLACK",
+              "itemIndex": 5,
+              "price": 1149,
+              "mrp": 1149,
+              "mrpBySize": {
+                "32": 1149,
+                "34": 1149,
+                "36": 1149,
+                "38": 1149,
+                "40": 1149,
+                "42": 1149
+              },
+              "partName": "FORMAL TROUSER",
+              "sizeQty": {
+                "32": 1,
+                "34": 1,
+                "36": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "styleNo": "RTRS022",
+              "amount": 6894
+            },
+            {
+              "mrpBySize": {
+                "32": 999,
+                "34": 999,
+                "38": 999,
+                "40": 999
+              },
+              "price": 999,
+              "partName": "FORMAL TROUSER",
+              "sizeQty": {
+                "32": 1,
+                "34": 1,
+                "38": 1,
+                "40": 1
+              },
+              "styleNo": "RTRS044",
+              "itemIndex": 6,
+              "color": "01-BEIGE",
+              "total": 4,
+              "amount": 3996,
+              "mrp": 999
+            },
+            {
+              "partName": "FORMAL TROUSER",
+              "mrp": 999,
+              "amount": 6993,
+              "itemIndex": 7,
+              "price": 999,
+              "total": 7,
+              "color": "02-BLUE",
+              "sizeQty": {
+                "30": 1,
+                "32": 1,
+                "34": 1,
+                "36": 1,
+                "38": 1,
+                "40": 1,
+                "42": 1
+              },
+              "styleNo": "RTRS044",
+              "mrpBySize": {
+                "30": 999,
+                "32": 999,
+                "34": 999,
+                "36": 999,
+                "38": 999,
+                "40": 999,
+                "42": 999
+              }
+            },
+            {
+              "sizeQty": {
+                "30": 1,
+                "34": 2,
+                "36": 1,
+                "42": 1
+              },
+              "styleNo": "RTRS044",
+              "mrp": 999,
+              "amount": 4995,
+              "total": 5,
+              "color": "03-GREY",
+              "price": 999,
+              "mrpBySize": {
+                "30": 999,
+                "34": 999,
+                "36": 999,
+                "42": 999
+              },
+              "partName": "FORMAL TROUSER",
+              "itemIndex": 8
+            },
+            {
+              "amount": 2997,
+              "mrp": 999,
+              "itemIndex": 9,
+              "styleNo": "RTRS056",
+              "sizeQty": {
+                "34": 1,
+                "36": 1,
+                "38": 1
+              },
+              "color": "01-WHITE",
+              "total": 3,
+              "price": 999,
+              "mrpBySize": {
+                "34": 999,
+                "36": 999,
+                "38": 999
+              },
+              "partName": "FORMAL TROUSER"
+            },
+            {
+              "styleNo": "RTRS056",
+              "sizeQty": {
+                "34": 1,
+                "36": 1,
+                "38": 1
+              },
+              "amount": 2997,
+              "partName": "FORMAL TROUSER",
+              "mrp": 999,
+              "price": 999,
+              "mrpBySize": {
+                "34": 999,
+                "36": 999,
+                "38": 999
+              },
+              "total": 3,
+              "color": "02-BISCUIT",
+              "itemIndex": 10
+            },
+            {
+              "mrp": 999,
+              "itemIndex": 11,
+              "total": 3,
+              "color": "03-NAVY",
+              "mrpBySize": {
+                "34": 999,
+                "36": 999,
+                "38": 999
+              },
+              "price": 999,
+              "amount": 2997,
+              "partName": "FORMAL TROUSER",
+              "sizeQty": {
+                "34": 1,
+                "36": 1,
+                "38": 1
+              },
+              "styleNo": "RTRS056"
+            },
+            {
+              "mrpBySize": {
+                "34": 999,
+                "36": 999,
+                "38": 999
+              },
+              "price": 999,
+              "partName": "FORMAL TROUSER",
+              "amount": 2997,
+              "color": "04- BLACK",
+              "total": 3,
+              "itemIndex": 12,
+              "styleNo": "RTRS056",
+              "sizeQty": {
+                "34": 1,
+                "36": 1,
+                "38": 1
+              },
+              "mrp": 999
+            }
+          ]
+        }
+      ],
+      "place": "MADURAI",
+      "dcNo": "DCC2627-2862",
+      "boxCount": 1,
+      "packingListNo": "PK-1797496246774",
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "clientPhone": "7397737730",
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "salesOrderIds": [
+        "oT9DVbf4LUI1nYSai8ti",
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "state": "TAMILNADU",
+      "sizes": [
+        "30",
+        "32",
+        "34",
+        "36",
+        "38",
+        "40",
+        "42"
+      ],
+      "salesNos": [
+        "SO-1796460073031",
+        "SO-1796462476160"
+      ],
+      "deliveryStatus": "delivered",
+      "createdAt": "2026-12-17T09:59:16.740Z",
+      "totalAmount": 61440,
+      "packingListId": "YdqCtbkIQ6lyMqiTJ8mp",
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "agentName": "N.RAMESH",
+      "updatedAt": "2026-12-18T08:06:46.300Z",
+      "packedOn": "2026-12-17T09:59:16.740Z",
+      "zipCode": "625009",
+      "totalQty": 60,
+      "invoiceNo": "TMGC2627-3270",
+      "dcSeq": 2862,
+      "balanceQty": 0,
+      "clientGstin": "33AFQPP8501A2ZM",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "orderNo": "",
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE"
+    },
+    {
+      "id": "J19AKUAW7v6qgOxKREbY",
+      "clientName": "NAACHIYARS COLLECTION-MADURAI",
+      "boxCount": 1,
+      "items": [
+        {
+          "amount": 4197,
+          "price": 1399,
+          "sizeQty": {
+            "34": 2,
+            "36": 1
+          },
+          "partName": "CASUAL TROUSER",
+          "mrpBySize": {
+            "34": 1399,
+            "36": 1399
+          },
+          "mrp": 1399,
+          "total": 3,
+          "styleNo": "CHINOS",
+          "color": "01-CREAM"
+        },
+        {
+          "mrpBySize": {
+            "32": 1399,
+            "34": 1399,
+            "36": 1399,
+            "38": 1399
+          },
+          "price": 1399,
+          "sizeQty": {
+            "32": 1,
+            "34": 2,
+            "36": 2,
+            "38": 2
+          },
+          "styleNo": "CHINOS",
+          "amount": 9793,
+          "mrp": 1399,
+          "partName": "CASUAL TROUSER",
+          "total": 7,
+          "color": "02-BEIGE"
+        },
+        {
+          "price": 1399,
+          "sizeQty": {
+            "32": 2,
+            "34": 2,
+            "36": 2,
+            "38": 2
+          },
+          "partName": "CASUAL TROUSER",
+          "styleNo": "CHINOS",
+          "mrp": 1399,
+          "mrpBySize": {
+            "32": 1399,
+            "34": 1399,
+            "36": 1399,
+            "38": 1399
+          },
+          "amount": 11192,
+          "total": 8,
+          "color": "05-KHAKI"
+        },
+        {
+          "partName": "CASUAL TROUSER",
+          "styleNo": "CHINOS",
+          "price": 1399,
+          "mrp": 1399,
+          "color": "07-NAVY",
+          "amount": 8394,
+          "total": 6,
+          "mrpBySize": {
+            "34": 1399,
+            "36": 1399,
+            "38": 1399
+          },
+          "sizeQty": {
+            "34": 2,
+            "36": 2,
+            "38": 2
+          }
+        }
+      ],
+      "packingListId": "ssoshYddxmD6IwpAOS2x",
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "orderNo": "",
+      "sizes": [
+        "32",
+        "34",
+        "36",
+        "38"
+      ],
+      "salesOrderIds": [
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "createdAt": "2026-12-18T06:14:19.916Z",
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "packedOn": "2026-12-18T06:14:19.916Z",
+      "salesNos": [
+        "SO-1796462476160"
+      ],
+      "dcSeq": 2879,
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "zipCode": "625009",
+      "packingListNo": "PK-1797571315246",
+      "totalQty": 24,
+      "clientPhone": "7397737730",
+      "dcNo": "DCC2627-2879",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "totalAmount": 33576,
+      "updatedAt": "2026-12-18T06:14:19.916Z",
+      "agentName": "N.RAMESH",
+      "state": "TAMILNADU",
+      "place": "MADURAI",
+      "clientGstin": "33AFQPP8501A2ZM"
+    },
+    {
+      "id": "iZdCd8clebndHFwWW8yY",
+      "orderNo": "",
+      "dcSeq": 2866,
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "salesOrderIds": [
+        "kvIVGJLWmQX7xZQVaXFR",
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "totalAmount": 9240,
+      "sizes": [
+        "38",
+        "40",
+        "42",
+        "44"
+      ],
+      "agentName": "N.RAMESH",
+      "packedOn": "2026-12-17T11:42:29.827Z",
+      "dcNo": "DCC2627-2866",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "updatedAt": "2026-12-17T11:42:29.827Z",
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "place": "MADURAI",
+      "packingListNo": "PK-1797498578545",
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "clientGstin": "33AFQPP8501A2ZM",
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "boxCount": 1,
+      "clientPhone": "7397737730",
+      "items": [
+        {
+          "partName": "FORMAL SHIRTS",
+          "total": 3,
+          "sleeveType": "Half",
+          "sizeQty": {
+            "38": 1,
+            "42": 1,
+            "44": 1
+          },
+          "mrp": 745,
+          "price": 745,
+          "color": "-",
+          "amount": 2235,
+          "styleNo": "RFJ1474 A",
+          "mrpBySize": {
+            "38": 745,
+            "42": 745,
+            "44": 745
+          }
+        },
+        {
+          "sizeQty": {
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "amount": 2235,
+          "total": 3,
+          "color": "-",
+          "price": 745,
+          "sleeveType": "Half",
+          "styleNo": "RFJ1474 B",
+          "partName": "FORMAL SHIRTS",
+          "mrpBySize": {
+            "40": 745,
+            "42": 745,
+            "44": 745
+          },
+          "mrp": 745
+        },
+        {
+          "sizeQty": {
+            "38": 1,
+            "40": 2
+          },
+          "amount": 2385,
+          "total": 3,
+          "color": "-",
+          "price": 795,
+          "sleeveType": "Full",
+          "styleNo": "RFJ1593 A",
+          "mrp": 795,
+          "partName": "FORMAL SHIRTS",
+          "mrpBySize": {
+            "38": 795,
+            "40": 795
+          }
+        },
+        {
+          "price": 795,
+          "styleNo": "RFJ1593 B",
+          "amount": 2385,
+          "partName": "FORMAL SHIRTS",
+          "color": "-",
+          "total": 3,
+          "mrp": 795,
+          "sleeveType": "Full",
+          "sizeQty": {
+            "38": 1,
+            "40": 2
+          },
+          "mrpBySize": {
+            "38": 795,
+            "40": 795
+          }
+        }
+      ],
+      "createdAt": "2026-12-17T11:42:29.827Z",
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "state": "TAMILNADU",
+      "packingListId": "yWPDC4LiSyrilsrbfjZr",
+      "clientName": "NAACHIYARS COLLECTION-MADURAI",
+      "totalQty": 12,
+      "zipCode": "625009",
+      "salesNos": [
+        "SO-1796459631948",
+        "SO-1796462476160"
+      ]
+    },
+    {
+      "id": "jE3qcJwPiOQHcPiuVfDf",
+      "place": "MADURAI",
+      "updatedAt": "2026-12-17T09:47:03.173Z",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "clientName": "NAACHIYARS COLLECTION-MADURAI",
+      "orderNo": "",
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "packedOn": "2026-12-17T09:47:03.173Z",
+      "sizes": [
+        "32",
+        "34",
+        "36"
+      ],
+      "salesOrderIds": [
+        "oT9DVbf4LUI1nYSai8ti",
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "clientPhone": "7397737730",
+      "clientGstin": "33AFQPP8501A2ZM",
+      "agentName": "N.RAMESH",
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "dcSeq": 2860,
+      "salesNos": [
+        "SO-1796460073031",
+        "SO-1796462476160"
+      ],
+      "packingListId": "ofR7Ol9YbiwYOeoRYpdO",
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "totalQty": 10,
+      "dcNo": "DCC2627-2860",
+      "packingListNo": "PK-1797496621311",
+      "state": "TAMILNADU",
+      "items": [
+        {
+          "color": "002-STONE",
+          "price": 1449,
+          "styleNo": "TRICOTE2",
+          "total": 3,
+          "mrpBySize": {
+            "32": 1449,
+            "34": 1449,
+            "36": 1449
+          },
+          "partName": "CASUAL TROUSER",
+          "amount": 4347,
+          "mrp": 1449,
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "36": 1
+          }
+        },
+        {
+          "partName": "CASUAL TROUSER",
+          "mrp": 1449,
+          "sizeQty": {
+            "32": 1,
+            "34": 1,
+            "36": 1
+          },
+          "total": 3,
+          "mrpBySize": {
+            "32": 1449,
+            "34": 1449,
+            "36": 1449
+          },
+          "price": 1449,
+          "styleNo": "TRICOTE2",
+          "color": "003-PISTA",
+          "amount": 4347
+        },
+        {
+          "sizeQty": {
+            "32": 1,
+            "34": 1
+          },
+          "amount": 2898,
+          "partName": "CASUAL TROUSER",
+          "styleNo": "TRICOTE2",
+          "mrp": 1449,
+          "total": 2,
+          "color": "004-GREEN",
+          "mrpBySize": {
+            "32": 1449,
+            "34": 1449
+          },
+          "price": 1449
+        },
+        {
+          "sizeQty": {
+            "34": 1,
+            "36": 1
+          },
+          "amount": 2898,
+          "mrp": 1449,
+          "styleNo": "TRICOTE2",
+          "total": 2,
+          "partName": "CASUAL TROUSER",
+          "color": "005-GREY",
+          "price": 1449,
+          "mrpBySize": {
+            "34": 1449,
+            "36": 1449
+          }
+        }
+      ],
+      "zipCode": "625009",
+      "boxCount": 1,
+      "createdAt": "2026-12-17T09:47:03.173Z",
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "totalAmount": 14490
+    },
+    {
+      "id": "uGTWMF1Irq62VM20Gh1Q",
+      "items": [
+        {
+          "total": 3,
+          "mrp": 899,
+          "styleNo": "CLASSIC OXFORD",
+          "price": 899,
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "sleeveType": "Full",
+          "amount": 2697,
+          "color": "7",
+          "partName": "CASUAL SHIRTS",
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          }
+        },
+        {
+          "color": "9",
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "mrp": 899,
+          "total": 3,
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "amount": 2697,
+          "styleNo": "CLASSIC OXFORD",
+          "sleeveType": "Full",
+          "price": 899
+        },
+        {
+          "total": 4,
+          "sleeveType": "Full",
+          "styleNo": "LINO COT REGULAR",
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899,
+            "44": 899
+          },
+          "mrp": 899,
+          "price": 899,
+          "color": "2",
+          "amount": 3596
+        },
+        {
+          "mrp": 899,
+          "color": "7",
+          "sleeveType": "Full",
+          "total": 3,
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "amount": 2697,
+          "price": 899,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899
+          },
+          "styleNo": "LINO COT REGULAR"
+        },
+        {
+          "sleeveType": "Full",
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "color": "8",
+          "styleNo": "LINO COT REGULAR",
+          "price": 899,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899,
+            "44": 899
+          },
+          "mrp": 899,
+          "total": 4,
+          "amount": 3596
+        },
+        {
+          "mrp": 899,
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1,
+            "44": 1
+          },
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "42": 899,
+            "44": 899
+          },
+          "styleNo": "LINO COT REGULAR",
+          "color": "11",
+          "amount": 3596,
+          "price": 899,
+          "sleeveType": "Full",
+          "total": 4
+        },
+        {
+          "amount": 2697,
+          "mrpBySize": {
+            "38": 899,
+            "40": 899,
+            "44": 899
+          },
+          "color": "17",
+          "price": 899,
+          "mrp": 899,
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "44": 1
+          },
+          "styleNo": "LINO COT REGULAR",
+          "sleeveType": "Full",
+          "partName": "CASUAL SHIRTS",
+          "total": 3
+        },
+        {
+          "color": "-",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "styleNo": "RCK1218 A",
+          "mrpBySize": {
+            "38": 949,
+            "40": 949,
+            "42": 949
+          },
+          "mrp": 949,
+          "amount": 2847,
+          "partName": "CASUAL SHIRTS",
+          "total": 3,
+          "sleeveType": "Full",
+          "price": 949
+        },
+        {
+          "sleeveType": "Full",
+          "color": "-",
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "styleNo": "RCK1491 B",
+          "mrp": 999,
+          "mrpBySize": {
+            "38": 999,
+            "40": 999
+          },
+          "total": 2,
+          "price": 999,
+          "amount": 1998,
+          "partName": "CASUAL SHIRTS"
+        },
+        {
+          "total": 2,
+          "sleeveType": "Full",
+          "price": 999,
+          "amount": 1998,
+          "color": "-",
+          "styleNo": "RCK1494 A",
+          "partName": "CASUAL SHIRTS",
+          "mrpBySize": {
+            "38": 999,
+            "40": 999
+          },
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "mrp": 999
+        },
+        {
+          "mrp": 999,
+          "price": 999,
+          "styleNo": "RCK1494 B",
+          "total": 4,
+          "partName": "CASUAL SHIRTS",
+          "sleeveType": "Full",
+          "sizeQty": {
+            "38": 2,
+            "40": 2
+          },
+          "mrpBySize": {
+            "38": 999,
+            "40": 999
+          },
+          "amount": 3996,
+          "color": "-"
+        },
+        {
+          "price": 949,
+          "sleeveType": "Full",
+          "styleNo": "RCK1509 B",
+          "amount": 2847,
+          "partName": "CASUAL SHIRTS",
+          "sizeQty": {
+            "38": 1,
+            "40": 1,
+            "42": 1
+          },
+          "mrpBySize": {
+            "38": 949,
+            "40": 949,
+            "42": 949
+          },
+          "total": 3,
+          "mrp": 949,
+          "color": "-"
+        },
+        {
+          "mrpBySize": {
+            "38": 949,
+            "40": 949
+          },
+          "price": 949,
+          "total": 2,
+          "styleNo": "RCK1516 A",
+          "mrp": 949,
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "sleeveType": "Full",
+          "amount": 1898,
+          "partName": "CASUAL SHIRTS",
+          "color": "-"
+        },
+        {
+          "price": 999,
+          "mrpBySize": {
+            "38": 999,
+            "40": 999
+          },
+          "total": 2,
+          "styleNo": "RCK1539 A",
+          "mrp": 999,
+          "sleeveType": "Full",
+          "sizeQty": {
+            "38": 1,
+            "40": 1
+          },
+          "partName": "CASUAL SHIRTS",
+          "amount": 1998,
+          "color": "-"
+        }
+      ],
+      "totalAmount": 39158,
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "salesOrderIds": [
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "clientPhone": "7397737730",
+      "zipCode": "625009",
+      "dcNo": "DCC2627-2863",
+      "packedOn": "2026-12-17T11:03:28.240Z",
+      "agentName": "N.RAMESH",
+      "billingAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, \nMADURAI – 625009\n",
+      "orderNo": "",
+      "salesNos": [
+        "SO-1796462476160"
+      ],
+      "place": "MADURAI",
+      "totalQty": 42,
+      "state": "TAMILNADU",
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "createdAt": "2026-12-17T11:03:28.240Z",
+      "sizes": [
+        "38",
+        "40",
+        "42",
+        "44"
+      ],
+      "packingListNo": "PK-1797498214072",
+      "clientGstin": "33AFQPP8501A2ZM",
+      "dcSeq": 2863,
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "packingListId": "KM57UlOdVuA5OJjkPH9p",
+      "updatedAt": "2026-12-17T11:03:28.240Z",
+      "boxCount": 1,
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "clientName": "NAACHIYARS COLLECTION-MADURAI"
+    }
+  ],
+  "invoices": [
+    {
+      "id": "I0UFuqAt73J1hBZi8mvQ",
+      "clientState": "Tamil Nadu",
+      "amountInWords": "SIXTY FOUR THOUSAND FIVE HUNDRED TWELVE RUPEES ONLY",
+      "clientAddress": "125-126, 2ND FLOOR , \nSOUTH MASI STREET,",
+      "transportAddress": "AVARAMPALAYAM,\nCOIMBATORE",
+      "freightAmount": 0,
+      "clientShipToState": "Tamil Nadu",
+      "clientShipToPlace": "MADURAI",
+      "salesOrderIds": [
+        "oT9DVbf4LUI1nYSai8ti",
+        "JociApCgliTuD4RJGkQI"
+      ],
+      "vehicleNo": "",
+      "sgstRate": 2.5,
+      "sgstAmount": 1536,
+      "totalAmount": 64512,
+      "agentName": "N.RAMESH",
+      "clientGstin": "33AFQPP8501A2ZM",
+      "salesNos": [
+        "SO-1796460073031",
+        "SO-1796462476160"
+      ],
+      "transportId": "05mBE0zfq7O3NXKPaEbn",
+      "dcIds": [
+        "9Go1zgUr0E7zhxUnr8Cy"
+      ],
+      "transport": "KMP SPEED PARCEL SERVICE",
+      "destination": "MADURAI",
+      "cgstRate": 2.5,
+      "dcId": "9Go1zgUr0E7zhxUnr8Cy",
+      "invoiceDate": "2026-12-18T08:06:46.300Z",
+      "docNo": "",
+      "invoiceSeq": 3270,
+      "cgstAmount": 1536,
+      "packingListIds": [
+        "YdqCtbkIQ6lyMqiTJ8mp"
+      ],
+      "igstAmount": 0,
+      "packingListId": "YdqCtbkIQ6lyMqiTJ8mp",
+      "clientPhone": "7397737730",
+      "updatedAt": "2026-12-18T08:47:23.899Z",
+      "roundOff": 0,
+      "grossAmount": 61440,
+      "discountPct": 0,
+      "totalTaxAmount": 3072,
+      "items": [
+        {
+          "description": "FORMAL TROUSER",
+          "quantity": 6,
+          "amount": 5994,
+          "styleNo": "RTRS019",
+          "discountPct": 0,
+          "hsnSac": "62034200",
+          "taxRate": 5,
+          "mrp": 999,
+          "uom": "NOS",
+          "price": 999
+        },
+        {
+          "discountPct": 0,
+          "price": 999,
+          "styleNo": "RTRS019",
+          "description": "FORMAL TROUSER",
+          "quantity": 6,
+          "amount": 5994,
+          "hsnSac": "62034200",
+          "uom": "NOS",
+          "mrp": 999,
+          "taxRate": 5
+        },
+        {
+          "mrp": 999,
+          "taxRate": 5,
+          "uom": "NOS",
+          "quantity": 5,
+          "discountPct": 0,
+          "styleNo": "RTRS019",
+          "price": 999,
+          "description": "FORMAL TROUSER",
+          "hsnSac": "62034200",
+          "amount": 4995
+        },
+        {
+          "styleNo": "RTRS019",
+          "quantity": 5,
+          "discountPct": 0,
+          "description": "FORMAL TROUSER",
+          "price": 999,
+          "taxRate": 5,
+          "mrp": 999,
+          "uom": "NOS",
+          "amount": 4995,
+          "hsnSac": "62034200"
+        },
+        {
+          "description": "FORMAL TROUSER",
+          "mrp": 1149,
+          "uom": "NOS",
+          "styleNo": "RTRS022",
+          "discountPct": 0,
+          "hsnSac": "62034200",
+          "amount": 4596,
+          "taxRate": 5,
+          "quantity": 4,
+          "price": 1149
+        },
+        {
+          "amount": 6894,
+          "hsnSac": "62034200",
+          "quantity": 6,
+          "description": "FORMAL TROUSER",
+          "price": 1149,
+          "styleNo": "RTRS022",
+          "discountPct": 0,
+          "uom": "NOS",
+          "mrp": 1149,
+          "taxRate": 5
+        },
+        {
+          "amount": 3996,
+          "discountPct": 0,
+          "hsnSac": "62034200",
+          "quantity": 4,
+          "price": 999,
+          "description": "FORMAL TROUSER",
+          "styleNo": "RTRS044",
+          "taxRate": 5,
+          "uom": "NOS",
+          "mrp": 999
+        },
+        {
+          "styleNo": "RTRS044",
+          "uom": "NOS",
+          "mrp": 999,
+          "description": "FORMAL TROUSER",
+          "price": 999,
+          "taxRate": 5,
+          "hsnSac": "62034200",
+          "discountPct": 0,
+          "quantity": 7,
+          "amount": 6993
+        },
+        {
+          "mrp": 999,
+          "uom": "NOS",
+          "price": 999,
+          "taxRate": 5,
+          "description": "FORMAL TROUSER",
+          "styleNo": "RTRS044",
+          "hsnSac": "62034200",
+          "amount": 4995,
+          "discountPct": 0,
+          "quantity": 5
+        },
+        {
+          "taxRate": 5,
+          "discountPct": 0,
+          "quantity": 3,
+          "description": "FORMAL TROUSER",
+          "amount": 2997,
+          "hsnSac": "62034200",
+          "uom": "NOS",
+          "mrp": 999,
+          "price": 999,
+          "styleNo": "RTRS056"
+        },
+        {
+          "hsnSac": "62034200",
+          "amount": 2997,
+          "taxRate": 5,
+          "mrp": 999,
+          "uom": "NOS",
+          "price": 999,
+          "discountPct": 0,
+          "quantity": 3,
+          "styleNo": "RTRS056",
+          "description": "FORMAL TROUSER"
+        },
+        {
+          "discountPct": 0,
+          "price": 999,
+          "quantity": 3,
+          "mrp": 999,
+          "uom": "NOS",
+          "description": "FORMAL TROUSER",
+          "taxRate": 5,
+          "styleNo": "RTRS056",
+          "hsnSac": "62034200",
+          "amount": 2997
+        },
+        {
+          "price": 999,
+          "amount": 2997,
+          "taxRate": 5,
+          "hsnSac": "62034200",
+          "quantity": 3,
+          "discountPct": 0,
+          "description": "FORMAL TROUSER",
+          "styleNo": "RTRS056",
+          "uom": "NOS",
+          "mrp": 999
+        }
+      ],
+      "invoiceNo": "TMGC2627-3270",
+      "clientZipCode": "625001",
+      "igstRate": 0,
+      "shipmentDate": "2026-12-17T09:59:16.740Z",
+      "clientName": "NAACHIYARS COLLECTION - MADURAI",
+      "orderNo": "",
+      "packingListNo": "PK-1797496246774",
+      "discountAmount": 0,
+      "clientShipToZipCode": "625009",
+      "transportGstNo": "33AAUFK1187A1ZF",
+      "createdAt": "2026-12-18T08:06:46.300Z",
+      "totalPkgs": 1,
+      "clientId": "7Uc6m6LlKgLh58NWVDfw",
+      "clientPlace": "MADURAI",
+      "clientShipToAddress": "182-A MUNICHALAI ROAD, \nGODOWN: BANU TOWER, ",
+      "taxableValue": 61440,
+      "taxSummary": [
+        {
+          "taxableValue": 61440,
+          "igstAmount": 0,
+          "cgstRate": 2.5,
+          "sgstRate": 2.5,
+          "hsnSac": "62034200",
+          "cgstAmount": 1536,
+          "sgstAmount": 1536,
+          "igstRate": 0
+        }
+      ],
+      "dcNo": "DCC2627-2862"
+    }
+  ]
+}
