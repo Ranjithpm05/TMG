@@ -1185,6 +1185,10 @@ export class PackingListComponent implements OnInit, OnDestroy {
 
     const primaryDc = selected[0];
     const invoiceClient = await this.clientService.getClientForDC(clientId, primaryDc.clientName);
+    if (!invoiceClient) {
+      await Swal.fire({ icon: 'error', title: 'Client Not Found', text: `Client "${primaryDc.clientName}" was not found in Client Master, so its Margin%/Discount% cannot be applied. Fix the client before generating the Invoice.` });
+      return;
+    }
     const marginPct = invoiceClient?.marginPct ?? 0;
     const clientDiscountPct = invoiceClient?.discountPct ?? 0;
     // See generateInvoice — an Invoice has one Discount %, so DCs whose
@@ -1988,6 +1992,10 @@ export class PackingListComponent implements OnInit, OnDestroy {
     // discount are read once here, from Client Master, and applied
     // automatically (no manual entry / override).
     const invoiceClient = await this.clientService.getClientForDC(packingList.clientId, packingList.clientName);
+    if (!invoiceClient) {
+      await Swal.fire({ icon: 'error', title: 'Client Not Found', text: `Client "${packingList.clientName}" was not found in Client Master, so its Margin%/Discount% cannot be applied. Fix the client before generating the Invoice.` });
+      return;
+    }
     const marginPct = invoiceClient?.marginPct ?? 0;
     const clientDiscountPct = invoiceClient?.discountPct ?? 0;
     // DCs generated with a Flat Rate/Discount bill their own discount; all
@@ -3591,6 +3599,9 @@ export class PackingListComponent implements OnInit, OnDestroy {
           ? [...new Set(partyProgress.map((p) => p.salesNo).filter(Boolean))]
           : (loaded.salesNos ?? []);
         const client = await this.clientService.getClientForDC(loaded.clientId, loaded.clientName);
+        // No Client Master record means no Margin% — the DC would silently bill
+        // at full MRP. Block instead so the client link gets fixed first.
+        if (!client) throw new Error(`Client "${loaded.clientName}" was not found in Client Master, so its Margin% cannot be applied. Check the client in Client Master / the Sales Order before generating the Delivery Challan.`);
         const orderNo = await this.buildOrderNoFromSalesOrderIds(salesOrderIds);
         const dc = await this.createDCForPackingList(loaded, lines, client, salesOrderIds, salesNos, orderNo, loaded.clientName, agentName, transport, transportId, transportAddress, transportGstNo, allowDuplicate, pricing);
         const generatedDCs: DeliveryChallan[] = [dc];

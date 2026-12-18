@@ -89,8 +89,26 @@ export class ClientService {
   async getClientForDC(clientId: string, clientName: string): Promise<Client | null> {
     const byId = await this.getClientByIdOnce(clientId);
     if (byId && (byId.billingAddress || byId.mobile || byId.gstNo)) return byId;
-    const byName = await this.getClientByNameOnce(clientName);
+    const byName = (await this.getClientByNameOnce(clientName)) ?? (await this.getClientByLooseNameOnce(clientName));
     return byName ?? byId ?? null;
+  }
+
+  // Name match ignoring case, spaces and punctuation — a Sales Order/Packing
+  // List can carry a client whose Client Master record was since deleted and
+  // re-created with slightly different spacing (e.g. "X-MADURAI" vs
+  // "X - MADURAI"). Without this the lookup returned null and DC/Invoice
+  // silently priced at full MRP (Margin 0%).
+  private async getClientByLooseNameOnce(clientName: string): Promise<Client | null> {
+    const key = ClientService.looseNameKey(clientName);
+    if (!key) return null;
+    const snap = await getDocs(this.clientRef);
+    const matches = snap.docs.filter((d) => ClientService.looseNameKey(d.data()?.['clientName']) === key);
+    if (matches.length !== 1) return null;
+    return this.normalizeClient({ id: matches[0].id, ...matches[0].data() });
+  }
+
+  static looseNameKey(name: unknown): string {
+    return String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   }
 
   private normalizeClient(raw: any): Client {
