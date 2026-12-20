@@ -710,29 +710,15 @@ export class PackingListComponent implements OnInit, OnDestroy {
   });
 
   liveLinesByCustomer = computed((): { salesOrderId: string; customerName: string; salesNo: string; lines: PackingListLine[] }[] => {
+    // A Packing List is always ONE customer (multiple Sales Orders of that
+    // customer are merged into it), so the checklist is a single view of all
+    // lines — no "1 of N" per-Sales-Order stepping.
     const lines = this.liveLines();
     const pl = this.livePackingList();
     const partyProgress = pl?.partyProgress ?? [];
-    if (partyProgress.length === 0) {
-      return [{ salesOrderId: 'all', customerName: pl?.clientName ?? '-', salesNo: '-', lines }];
-    }
-    const groups = new Map<string, { salesOrderId: string; customerName: string; salesNo: string; lines: PackingListLine[] }>();
-    for (const party of partyProgress) {
-      groups.set(party.salesOrderId, {
-        salesOrderId: party.salesOrderId,
-        customerName: party.clientName || party.salesNo,
-        salesNo: party.salesNo,
-        lines: [],
-      });
-    }
-    for (const line of lines) {
-      let placed = false;
-      for (const soId of line.salesOrderIds) {
-        if (groups.has(soId)) { groups.get(soId)!.lines.push(line); placed = true; break; }
-      }
-      if (!placed) { const first = [...groups.values()][0]; if (first) first.lines.push(line); }
-    }
-    return [...groups.values()].filter((g) => g.lines.length > 0);
+    const salesNos = (pl?.salesNos?.length ? pl.salesNos : partyProgress.map((p) => p.salesNo)).filter(Boolean);
+    const customerName = pl?.clientName || partyProgress[0]?.clientName || '-';
+    return [{ salesOrderId: 'all', customerName, salesNo: salesNos.join(', ') || '-', lines }];
   });
 
   allLinesPacked = computed(() => {
